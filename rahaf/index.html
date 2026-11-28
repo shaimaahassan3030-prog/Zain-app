@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>رهف تيوب</title>
+<meta name="theme-color" content="#17112b">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="رهف تيوب">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+Bhaijaan+2:wght@600;800&family=Cairo:wght@400;600;700&display=swap">
+<style>
+/* Layout: kid home = two-column grid of big video tiles -> fullscreen swipe player.
+   Parent panel and the time-up screen are separate views. One dark look on purpose:
+   it is a screen for watching videos. */
+:root{
+  --ground:#17112b; --deep:#0d0a1a; --surface:#241b44; --surface-2:#33275e; --line:#4a3d7c;
+  --ink:#fff7ea; --muted:#b9aed3;
+  --sun:#ffc93c; --berry:#ff5d8f; --mint:#3fd0b4; --sky:#6aa7ff;
+  --on-pop:#1d1236; --danger:#ff8a8a; --scrim:rgba(23,17,43,.76);
+  --font-display:"Baloo Bhaijaan 2","Cairo",system-ui,sans-serif;
+  --font-body:"Cairo",system-ui,-apple-system,"Segoe UI",sans-serif;
+  color-scheme:dark;
+  background:var(--ground);
+}
+*{box-sizing:border-box}
+body{
+  background:var(--ground); color:var(--ink); font-family:var(--font-body); font-size:16px; line-height:1.6;
+  padding-block:calc(16px + env(safe-area-inset-top, 0px)) calc(40px + env(safe-area-inset-bottom, 0px));
+  padding-left:max(16px, env(safe-area-inset-left, 0px));
+  padding-right:max(16px, env(safe-area-inset-right, 0px));
+  -webkit-tap-highlight-color:transparent;
+}
+button{font-family:inherit; color:inherit}
+:focus-visible{outline:3px solid var(--sun); outline-offset:3px}
+.wrap{max-width:560px; margin-inline:auto}
+
+/* ---------- home ---------- */
+.top{display:flex; align-items:center; justify-content:space-between; gap:12px; max-width:560px; margin:0 auto 18px}
+h1{margin:0; font-family:var(--font-display); font-weight:800; font-size:40px; line-height:1.15}
+h1 b{color:var(--sun)}
+.grid{display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:14px; max-width:560px; margin-inline:auto}
+.tile{
+  position:relative; aspect-ratio:4/5; padding:0; cursor:pointer; overflow:hidden;
+  border:5px solid var(--pop); border-radius:28px; background:var(--surface);
+  transition:transform .12s ease;
+}
+.tile:active{transform:scale(.96)}
+.tile video{display:block; width:100%; height:100%; object-fit:cover; pointer-events:none}
+.tile .play{position:absolute; top:12px; right:12px; width:50px; height:50px; border-radius:50%; background:var(--pop); display:grid; place-items:center}
+.tile .play::before{content:""; margin-left:4px; border-left:18px solid var(--on-pop); border-top:11px solid transparent; border-bottom:11px solid transparent}
+.tile .cap{position:absolute; inset-inline:0; bottom:0; padding:30px 14px 12px; text-align:start; font-weight:700; font-size:17px; line-height:1.3; background:linear-gradient(transparent, rgba(13,10,26,.88))}
+.state{max-width:560px; margin:40px auto 0; padding:24px; border-radius:24px; background:var(--surface); text-align:center}
+.state h2{margin:0 0 6px; font-family:var(--font-display); font-weight:800; font-size:26px}
+.state p{margin:0 0 16px; color:var(--muted)}
+.state .btn{margin-inline:auto}
+.loading{max-width:560px; margin:48px auto 0; text-align:center; color:var(--muted); font-size:18px}
+.loadnote{max-width:560px; margin:12px auto 0; text-align:center; color:var(--danger); font-size:14px}
+
+/* hold-to-open button */
+.hold{position:relative; flex:none; width:52px; height:52px; padding:0; border:0; border-radius:50%; background:var(--surface); color:var(--muted); touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none}
+.hold svg{display:block; width:52px; height:52px}
+.hold .ring{fill:none; stroke:var(--sun); stroke-width:3; stroke-linecap:round; stroke-dasharray:132; stroke-dashoffset:132; transform:rotate(-90deg); transform-origin:26px 26px}
+.hold .lock{fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round}
+.hold.holding .ring{animation:fill 1.2s linear forwards}
+@keyframes fill{to{stroke-dashoffset:0}}
+
+/* buttons */
+.btn{display:flex; align-items:center; justify-content:center; gap:8px; min-height:52px; padding:0 22px; border:0; border-radius:16px; background:var(--sun); color:var(--on-pop); font-weight:700; font-size:17px; cursor:pointer}
+.btn:disabled{opacity:.45; cursor:not-allowed}
+.btn.ghost{background:var(--surface-2); color:var(--ink)}
+.btn.block{width:100%}
+.pick{position:relative; overflow:hidden}
+.pick input{position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; font-size:0}
+.pick.disabled{opacity:.45}
+.pick input:disabled{cursor:not-allowed}
+.capnote{color:var(--danger); font-size:15px; margin:0 0 10px}
+
+/* ---------- player ---------- */
+#player{position:fixed; inset:0; z-index:5; background:var(--deep)}
+#track{display:flex; flex-direction:column; height:100%; overflow-y:auto; overflow-x:hidden; direction:ltr; scroll-snap-type:y mandatory; overscroll-behavior:contain; scrollbar-width:none}
+#track::-webkit-scrollbar{display:none}
+.slide{position:relative; flex:0 0 100%; width:100%; height:100%; scroll-snap-align:start; scroll-snap-stop:always; touch-action:pan-y; cursor:pointer}
+.slide video{display:block; width:100%; height:100%; object-fit:contain; background:var(--deep)}
+.badge{position:absolute; inset:0; display:none; place-items:center; pointer-events:none}
+.badge::before{content:""; grid-area:1/1; width:116px; height:116px; border-radius:50%; background:var(--scrim)}
+.badge::after{content:""; grid-area:1/1; margin-left:8px; border-left:38px solid var(--sun); border-top:24px solid transparent; border-bottom:24px solid transparent}
+.slide.user-paused .badge{display:grid}
+.mute-tag{position:absolute; left:50%; bottom:calc(168px + env(safe-area-inset-bottom, 0px)); transform:translateX(-50%); display:none; padding:8px 18px; border-radius:999px; background:var(--scrim); font-weight:700; white-space:nowrap}
+.slide.silent .mute-tag{display:block}
+.pbtn{position:absolute; z-index:6; display:grid; place-items:center; width:64px; height:64px; padding:0; border:3px solid var(--line); border-radius:50%; background:var(--scrim); color:var(--ink); cursor:pointer}
+.pbtn svg{width:30px; height:30px; fill:none; stroke:currentColor; stroke-width:2.6; stroke-linecap:round; stroke-linejoin:round}
+.pbtn.home{top:calc(12px + env(safe-area-inset-top, 0px)); right:calc(12px + env(safe-area-inset-right, 0px))}
+.pbtn.arrow{width:64px; height:64px; right:calc(14px + env(safe-area-inset-right, 0px)); transition:opacity .15s}
+.pbtn.arrow svg{transform:rotate(90deg)}
+.pbtn.arrow.left{bottom:calc(214px + env(safe-area-inset-bottom, 0px))}
+.pbtn.arrow.right{bottom:calc(132px + env(safe-area-inset-bottom, 0px))}
+#picks{position:absolute; z-index:6; left:0; right:0; bottom:0; display:flex; gap:10px; padding:30px 14px calc(14px + env(safe-area-inset-bottom, 0px)); overflow-x:auto; overflow-y:hidden; direction:ltr; background:linear-gradient(transparent, var(--scrim) 45%); scrollbar-width:none; scroll-snap-type:x proximity}
+#picks::-webkit-scrollbar{display:none}
+#picks button{flex:0 0 auto; width:150px; height:104px; padding:0; border:3px solid var(--line); border-radius:16px; overflow:hidden; background:var(--deep); cursor:pointer; scroll-snap-align:center}
+#picks button.on{border-color:var(--sun); box-shadow:0 0 0 2px var(--sun)}
+#picks video{display:block; width:100%; height:100%; object-fit:cover; pointer-events:none}
+#picks[hidden]{display:none}
+#picks{transition:opacity .25s ease, transform .25s ease}
+#picks.off{opacity:0; transform:translateY(100%); pointer-events:none}
+.pbtn.arrow{display:none!important}
+.pbtn.arrow.off{opacity:.3}
+#dots{position:absolute; z-index:6; left:calc(12px + env(safe-area-inset-left, 0px)); top:50%; transform:translateY(-50%); display:flex; flex-direction:column; align-items:center; gap:8px; max-height:60%; overflow:hidden; pointer-events:none}
+#dots i{display:block; width:10px; height:10px; border-radius:5px; background:var(--line); transition:height .2s ease, background .2s ease}
+#dots i.on{height:28px; background:var(--pop)}
+
+/* ---------- time-up screen ---------- */
+#done{position:fixed; inset:0; z-index:8; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; padding:24px; text-align:center; background:var(--ground)}
+#done svg.scene{width:min(62vw, 260px); height:auto}
+#done h2{margin:8px 0 0; font-family:var(--font-display); font-weight:800; font-size:40px; line-height:1.2}
+#done p{margin:0; color:var(--muted); font-size:20px}
+#done .back{margin-top:36px; display:flex; flex-direction:column; align-items:center; gap:8px; color:var(--muted); font-size:14px}
+
+/* ---------- parent panel ---------- */
+.phead{display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:20px}
+h2.ptitle{margin:0; font-family:var(--font-display); font-weight:800; font-size:32px}
+h3{margin:28px 0 10px; font-size:18px; font-weight:700}
+.plist{display:flex; flex-direction:column; gap:10px}
+.row{display:grid; grid-template-columns:56px minmax(0,1fr) auto; align-items:center; gap:12px; padding:10px; border-radius:18px; background:var(--surface)}
+.row video{display:block; width:56px; height:72px; object-fit:cover; border-radius:12px; background:var(--deep)}
+.row input{width:100%; min-width:0; height:46px; padding:0 12px; border:2px solid var(--line); border-radius:12px; background:var(--ground); color:var(--ink); font:inherit}
+.row input::placeholder{color:var(--muted)}
+.del{min-height:46px; padding:0 14px; border:2px solid var(--line); border-radius:12px; background:transparent; font-weight:600; cursor:pointer}
+.del.armed{border-color:var(--danger); background:var(--danger); color:var(--on-pop)}
+.note{margin:10px 0 0; color:var(--muted); font-size:14px}
+.ustat{display:flex; flex-direction:column; gap:6px; margin-top:12px}
+.urow{display:flex; justify-content:space-between; gap:12px; padding:8px 12px; border-radius:12px; background:var(--surface); font-size:14px}
+.urow .un{min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; direction:ltr; text-align:start}
+.urow .us{flex:none; color:var(--muted)}
+.urow.ok .us{color:var(--mint)}
+.urow.bad .us{color:var(--danger)}
+.chips{display:flex; flex-wrap:wrap; gap:10px}
+.chip{min-height:48px; padding:0 18px; border:2px solid var(--line); border-radius:999px; background:transparent; font-weight:600; cursor:pointer}
+.chip[aria-pressed="true"]{border-color:var(--sun); background:var(--sun); color:var(--on-pop)}
+
+@media (prefers-reduced-motion:reduce){
+  .tile, #dots i, .pbtn.arrow{transition:none}
+}
+@media (min-width:600px){
+  h1{font-size:48px}
+}
+
+.inst{margin-top:6px}
+.inst .btn{margin-top:10px}
+html,body{overscroll-behavior:none; margin:0}
+[hidden]{display:none!important}
+.addbar{position:sticky; top:env(safe-area-inset-top, 0px); z-index:4; display:flex; flex-direction:column; gap:10px; margin:0 -16px 6px; padding:10px 16px 12px; background:var(--ground); border-bottom:1px solid var(--line)}
+.addbar .capnote{margin:0}
+.addbar .ustat{margin-top:0; max-height:84px; overflow-y:auto}
+.chips.small{gap:8px}
+.chips.small .chip{min-height:40px; padding:0 14px; font-size:14px}
+body::before{content:""; position:fixed; inset:0 0 auto; height:env(safe-area-inset-top, 0px); z-index:10; background:var(--ground)}
+
+img{max-width:100%}
+
+
+/* ---------- kids-tube look: bottom tabs, hearts, brand ---------- */
+body{padding-bottom:calc(104px + env(safe-area-inset-bottom, 0px))}
+.brand{display:flex; align-items:center; gap:10px; min-width:0}
+.brand img{flex:none; width:44px; height:44px; border-radius:12px}
+.brand h1{font-size:32px}
+.tabs{position:fixed; z-index:4; inset:auto 0 0 0; display:flex; justify-content:space-around; gap:4px; padding:8px max(10px, env(safe-area-inset-left, 0px)) calc(8px + env(safe-area-inset-bottom, 0px)); background:var(--deep); border-top:2px solid var(--line)}
+.tabb{flex:1 1 0; min-width:0; display:flex; flex-direction:column; align-items:center; gap:2px; min-height:64px; padding:6px 2px; border:0; border-radius:18px; background:transparent; color:var(--muted); font-weight:700; font-size:14px; cursor:pointer}
+.tabb i{font-style:normal; font-size:28px; line-height:1.1}
+.tabb[aria-pressed="true"]{background:var(--surface-2); color:var(--sun)}
+.tile .heart{position:absolute; top:10px; left:10px; z-index:2; display:grid; place-items:center; width:46px; height:46px; border-radius:50%; background:var(--scrim); font-size:24px; line-height:1}
+.tile .newtag{position:absolute; top:70px; right:12px; padding:2px 10px; border-radius:999px; background:var(--berry); color:var(--on-pop); font-weight:800; font-size:13px}
+.row .mid{display:flex; flex-direction:column; gap:8px; min-width:0}
+.catsel{width:100%; min-width:0; height:42px; padding:0 10px; border:2px solid var(--line); border-radius:12px; background:var(--ground); color:var(--ink); font:inherit; font-size:15px}
+@media (min-width:600px){ .brand h1{font-size:40px} }
+</style>
+</head>
+<body>
+
+<div id="app" dir="rtl" lang="ar">
+
+  <!-- kid home -->
+  <section id="home">
+    <header class="top">
+      <div class="brand"><img src="icon-192.png" alt="" width="44" height="44"><h1>رهف <b>تيوب</b></h1></div>
+      <button id="parentHold" class="hold" type="button" aria-label="للأهل. اضغط مطولاً لفتح الإعدادات">
+        <svg viewBox="0 0 52 52" aria-hidden="true">
+          <circle class="ring" cx="26" cy="26" r="21"/>
+          <rect class="lock" x="18" y="25" width="16" height="12" rx="3"/>
+          <path class="lock" d="M21 25v-4a5 5 0 0 1 10 0v4"/>
+        </svg>
+      </button>
+    </header>
+    <div id="loading" class="loading">لحظة...</div>
+    <p id="loadnote" class="loadnote" hidden>الفيديوهات اتأخرت. اتأكدي إن النت شغال.</p>
+    <div id="grid" class="grid" hidden></div>
+    <div id="tabempty" class="state" hidden><h2>لسه مفيش هنا</h2><p id="tabemptyText"></p></div>
+    <div id="empty" class="state" hidden>
+      <h2>لسه مفيش فيديوهات</h2>
+      <p id="emptyText">ضيفي فيديوهات من تليفونك وهتظهر هنا لرهف.</p>
+      <button id="emptyAdd" class="btn" type="button">أضيفي فيديوهات</button>
+    </div>
+  </section>
+
+  <nav id="tabs" class="tabs" hidden aria-label="الأقسام">
+    <button class="tabb" data-tab="all" type="button" aria-pressed="true"><i>🏠</i><span>الكل</span></button>
+    <button class="tabb" data-tab="new" type="button" aria-pressed="false"><i>✨</i><span>جديد</span></button>
+    <button class="tabb" data-tab="songs" type="button" aria-pressed="false"><i>🎵</i><span>أغاني</span></button>
+    <button class="tabb" data-tab="cartoon" type="button" aria-pressed="false"><i>🧸</i><span>كرتون</span></button>
+    <button class="tabb" data-tab="fav" type="button" aria-pressed="false"><i>❤️</i><span>المفضلة</span></button>
+  </nav>
+
+  <!-- player -->
+  <section id="player" hidden aria-label="مشغّل الفيديو">
+    <div id="track"></div>
+    <button id="homeBtn" class="pbtn home" type="button" aria-label="رجوع للفيديوهات">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v9.5h13V10"/></svg>
+    </button>
+    <button id="prevBtn" class="pbtn arrow left" type="button" aria-label="الفيديو اللي قبله">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+    </button>
+    <button id="nextBtn" class="pbtn arrow right" type="button" aria-label="الفيديو اللي بعده">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+    </button>
+    <div id="dots" aria-hidden="true"></div>
+    <div id="picks" aria-label="فيديوهات تانية تختاري منها" hidden></div>
+  </section>
+
+  <!-- time is up -->
+  <section id="done" hidden>
+    <svg class="scene" viewBox="0 0 160 140" aria-hidden="true">
+      <circle cx="70" cy="74" r="44" style="fill:var(--sun)"/>
+      <circle cx="92" cy="62" r="40" style="fill:var(--ground)"/>
+      <circle cx="122" cy="26" r="4" style="fill:var(--sky)"/>
+      <circle cx="140" cy="62" r="3" style="fill:var(--mint)"/>
+      <circle cx="108" cy="112" r="3.5" style="fill:var(--berry)"/>
+      <circle cx="26" cy="22" r="3" style="fill:var(--mint)"/>
+    </svg>
+    <h2>خلصنا النهارده</h2>
+    <p>قولي باي باي يا رهف</p>
+    <div class="back">
+      <button id="doneHold" class="hold" type="button" aria-label="للأهل. اضغط مطولاً للمتابعة">
+        <svg viewBox="0 0 52 52" aria-hidden="true">
+          <circle class="ring" cx="26" cy="26" r="21"/>
+          <rect class="lock" x="18" y="25" width="16" height="12" rx="3"/>
+          <path class="lock" d="M21 25v-4a5 5 0 0 1 10 0v4"/>
+        </svg>
+      </button>
+      <span>للأهل: اضغطي مطولاً عشان تكمّلي</span>
+    </div>
+  </section>
+
+  <!-- parent panel -->
+  <section id="parent" hidden>
+    <div class="wrap">
+      <div class="phead">
+        <h2 class="ptitle">للأهل</h2>
+        <button id="backHome" class="btn ghost" type="button">رجوع لرهف</button>
+      </div>
+
+      <div class="addbar">
+        <p id="capnote" class="note capnote" hidden></p>
+        <label id="addLabel" class="btn block pick" for="fileInput">
+          <span>أضيفي فيديوهات من التليفون</span>
+          <input id="fileInput" type="file" accept="video/*" multiple>
+        </label>
+        <div id="qchips" class="chips small" role="group" aria-label="تصغير الفيديو وقت الإضافة">
+          <button class="chip" type="button" data-q="small" aria-pressed="true">صغير (موصى به)</button>
+          <button class="chip" type="button" data-q="medium" aria-pressed="false">متوسط</button>
+          <button class="chip" type="button" data-q="off" aria-pressed="false">من غير تصغير</button>
+        </div>
+        <div id="ustat" class="ustat" aria-live="polite"></div>
+      </div>
+
+      <h3>الفيديوهات <span id="count"></span></h3>
+      <div id="plist" class="plist"></div>
+      <p id="plistEmpty" class="note">لسه مفيش فيديوهات.</p>
+
+      <p id="usage" class="note"></p>
+      <button id="shrinkBtn" class="btn ghost block" type="button">صغّري الفيديوهات المحفوظة</button>
+      <p class="note">بتصغّر الفيديوهات اللي اتحفظت قبل كده عشان تفضّي مساحة. بياخد وقت بقدر مدتها كلها.</p>
+      <p class="note">التصغير بيحصل وقت الإضافة وبياخد وقت بقدر مدة الفيديو، والشاشة لازم تفضل منوّرة. «من غير تصغير» أسرع بس بيحتل مساحة أكبر.</p>
+      <p class="note">الفيديوهات بتتحفظ على التليفون ده بس وبتشتغل من غير نت. مفيش حد أقصى للحجم غير مساحة التليفون. سيبي الصفحة مفتوحة لحد ما يظهر «تمت الإضافة».</p>
+
+      <div id="installBox" class="inst" hidden>
+        <h3>تثبيت التطبيق</h3>
+        <p id="installText" class="note"></p>
+        <button id="installBtn" class="btn block" type="button" hidden>تثبيت على التليفون</button>
+      </div>
+
+      <h3>وقت المشاهدة</h3>
+      <div id="chips" class="chips" role="group" aria-label="وقت المشاهدة">
+        <button class="chip" type="button" data-min="0" aria-pressed="true">من غير حد</button>
+        <button class="chip" type="button" data-min="10" aria-pressed="false">١٠ دقايق</button>
+        <button class="chip" type="button" data-min="20" aria-pressed="false">٢٠ دقيقة</button>
+        <button class="chip" type="button" data-min="30" aria-pressed="false">٣٠ دقيقة</button>
+      </div>
+      <p class="note">لما الوقت يخلص بتظهر شاشة «باي باي». الوقت بيتحسب وهي بتتفرج بس.</p>
+    </div>
+  </section>
+
+</div>
+
+<script>window.RAHAF_PWA=true;</script>
+<script src="app.js"></script>
+<script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', function(){ navigator.serviceWorker.register('sw.js').catch(function(){}); });
+}
+</script>
+</body>
+</html>

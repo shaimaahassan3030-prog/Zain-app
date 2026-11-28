@@ -1,0 +1,877 @@
+(function(){
+  var $ = function(s){ return document.querySelector(s); };
+  var POPS = ['var(--sun)','var(--berry)','var(--mint)','var(--sky)'];
+  var VIEWS = ['home','player','parent','done'];
+
+  var videos = [];          /* {id, title, size, type, createdAt} */
+  var urls = {};            /* id -> blob: url, made when first needed */
+  var storageOk = true;
+  var loaded = false;
+  var current = 'home';
+  var elapsed = 0;
+  var limitMin = readLimit();
+  var tab = 'all', shown = [];
+  var cur = 0, io = null, wake = null, parentSig = '';
+  var askedPersist = false;
+
+  function arNum(n){ try { return Number(n).toLocaleString('ar-EG'); } catch(e){ return String(n); } }
+  function sizeMb(n){ return arNum(Math.round(n / 1048576)); }
+  function fmtSize(n){
+    if (n >= 1073741824) return arNum(Math.round(n / 107374182.4) / 10) + ' جيجا';
+    return sizeMb(n) + ' ميجا';
+  }
+
+  function readLimit(){
+    try { var n = parseInt(localStorage.getItem('rahaf-limit-min') || '0', 10); return isNaN(n) ? 0 : n; }
+    catch(e){ return 0; }
+  }
+  function saveLimit(n){ try { localStorage.setItem('rahaf-limit-min', String(n)); } catch(e){} }
+
+  function show(name){
+    current = name;
+    VIEWS.forEach(function(v){ $('#' + v).hidden = (v !== name); });
+    var tb = $('#tabs'); if (tb) tb.hidden = (name !== 'home') || !videos.length;
+    if (name === 'home' || name === 'parent') window.scrollTo(0, 0);
+  }
+
+  /* ---------- storage: IndexedDB on this phone ---------- */
+  var dbp = null;
+  function openDb(){
+    if (dbp) return dbp;
+    dbp = new Promise(function(resolve, reject){
+      if (!window.indexedDB) return reject(new Error('noidb'));
+      var r;
+      try { r = indexedDB.open('rahaf-videos', 1); } catch(e){ return reject(e); }
+      r.onupgradeneeded = function(){
+        var d = r.result;
+        if (!d.objectStoreNames.contains('meta')) d.createObjectStore('meta', { keyPath: 'id' });
+        if (!d.objectStoreNames.contains('blobs')) d.createObjectStore('blobs');
+      };
+      r.onsuccess = function(){ resolve(r.result); };
+      r.onerror = function(){ reject(r.error || new Error('idb')); };
+    });
+    dbp.catch(function(){ dbp = null; });
+    return dbp;
+  }
+
+  function tx(stores, mode, fn){
+    return openDb().then(function(d){
+      return new Promise(function(resolve, reject){
+        var t, out;
+        try { t = d.transaction(stores, mode); out = fn(t); } catch(e){ reject(e); return; }
+        t.oncomplete = function(){ resolve(out && 'result' in out ? out.result : undefined); };
+        t.onerror = function(){ reject(t.error); };
+        t.onabort = function(){ reject(t.error || new Error('abort')); };
+      });
+    });
+  }
+
+  function listMeta(){
+    return tx('meta', 'readonly', function(t){ return t.objectStore('meta').getAll(); }).then(function(rows){
+      return (rows || []).sort(function(a, b){ return b.createdAt - a.createdAt; });
+    });
+  }
+  function getBlob(id){
+    return tx('blobs', 'readonly', function(t){ return t.objectStore('blobs').get(id); });
+  }
+  function putVideo(file, extra){
+    var id = 'v' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+    var meta = { id: id, title: '', createdAt: Date.now(), size: file.size, type: file.type || 'video/mp4', compressed: !!(extra && extra.compressed) };
+    return tx(['meta', 'blobs'], 'readwrite', function(t){
+      t.objectStore('blobs').put(file, id);
+      t.objectStore('meta').put(meta);
+    });
+  }
+  /* swap the stored file of an existing video (used by "shrink saved videos") */
+  function replaceVideo(id, file, compressed){
+    return tx(['meta', 'blobs'], 'readwrite', function(t){
+      var ms = t.objectStore('meta');
+      var g = ms.get(id);
+      g.onsuccess = function(){
+        var m = g.result;
+        if (!m) return;
+        if (file){
+          t.objectStore('blobs').put(file, id);
+          m.size = file.size;
+          m.type = file.type || m.type;
+        }
+        m.compressed = !!compressed;
+        ms.put(m);
+      };
+    });
+  }
+  function putTitle(id, title){
+    return tx('meta', 'readwrite', function(t){
+      var s = t.objectStore('meta');
+      var g = s.get(id);
+      g.onsuccess = function(){ var m = g.result; if (m){ m.title = title; s.put(m); } };
+    });
+  }
+  function putMeta(id, patch){
+    return tx('meta', 'readwrite', function(t){
+      var s = t.objectStore('meta');
+      var g = s.get(id);
+      g.onsuccess = function(){ var m = g.result; if (m){ for (var k in patch) m[k] = patch[k]; s.put(m); } };
+    });
+  }
+  function removeVideo(id){
+    return tx(['meta', 'blobs'], 'readwrite', function(t){
+      t.objectStore('meta').delete(id);
+      t.objectStore('blobs').delete(id);
+    });
+  }
+  function urlFor(id){
+    if (urls[id]) return Promise.resolve(urls[id]);
+    return getBlob(id).then(function(b){
+      if (!b) throw new Error('missing');
+      urls[id] = URL.createObjectURL(b);
+      return urls[id];
+    });
+  }
+  function reload(){
+    return listMeta().then(function(m){ videos = m; renderAll(); });
+  }
+
+  /* ---------- hold-to-open ---------- */
+  function makeHold(btn, cb){
+    var t = null;
+    function start(e){
+      e.preventDefault();
+      btn.classList.add('holding');
+      clearTimeout(t);
+      t = setTimeout(function(){ btn.classList.remove('holding'); t = null; cb(); }, 1200);
+    }
+    function stop(){ clearTimeout(t); t = null; btn.classList.remove('holding'); }
+    btn.addEventListener('pointerdown', start);
+    ['pointerup','pointerleave','pointercancel'].forEach(function(n){ btn.addEventListener(n, stop); });
+    btn.addEventListener('contextmenu', function(e){ e.preventDefault(); });
+    btn.addEventListener('keydown', function(e){
+      if (e.key === 'Enter' || e.key === ' '){ e.preventDefault(); cb(); }
+    });
+  }
+
+  /* ---------- home ---------- */
+  var WEEK = 7 * 24 * 3600 * 1000, FRESH = 3 * 24 * 3600 * 1000;
+  function visible(){
+    var now = Date.now();
+    return videos.filter(function(v){
+      if (tab === 'new') return now - v.createdAt < WEEK;
+      if (tab === 'songs') return v.cat === 'songs';
+      if (tab === 'cartoon') return v.cat === 'cartoon';
+      if (tab === 'fav') return !!v.fav;
+      return true;
+    });
+  }
+  var TABMSG = { all: '', new: 'مفيش فيديوهات جديدة الأسبوع ده.', songs: 'مفيش أغاني لسه.', cartoon: 'مفيش كرتون لسه.', fav: 'اضغطي على القلب في أي فيديو وهيظهر هنا.' };
+  function renderHome(){
+    var grid = $('#grid');
+    grid.textContent = '';
+    var hasVideos = videos.length > 0;
+    shown = visible();
+    $('#loading').hidden = loaded;
+    $('#empty').hidden = !(loaded && !hasVideos);
+    var none = hasVideos && shown.length === 0;
+    $('#tabempty').hidden = !none;
+    $('#tabemptyText').textContent = TABMSG[tab] || '';
+    grid.hidden = !hasVideos || none;
+    $('#tabs').hidden = !(loaded && hasVideos) || current !== 'home';
+    Array.prototype.forEach.call(document.querySelectorAll('#tabs .tabb'), function(b){
+      b.setAttribute('aria-pressed', String(b.dataset.tab === tab));
+    });
+    if (loaded && !hasVideos){
+      $('#emptyText').textContent = storageOk
+        ? 'ضيفي فيديوهات من تليفونك وهتتحفظ هنا لرهف.'
+        : 'المتصفح ده مش بيسمح بحفظ الفيديوهات. افتحي التطبيق من متصفح عادي مش وضع التخفي.';
+    }
+    var now = Date.now();
+    shown.forEach(function(v, i){
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'tile';
+      b.style.setProperty('--pop', POPS[i % POPS.length]);
+      b.setAttribute('aria-label', v.title || ('فيديو ' + arNum(i + 1)));
+      var vid = document.createElement('video');
+      vid.muted = true;
+      vid.setAttribute('playsinline', '');
+      vid.preload = 'metadata';
+      vid.tabIndex = -1;
+      urlFor(v.id).then(function(u){ vid.src = u + '#t=0.1'; }, function(){});
+      var play = document.createElement('span');
+      play.className = 'play';
+      var heart = document.createElement('span');
+      heart.className = 'heart' + (v.fav ? ' on' : '');
+      heart.setAttribute('role', 'button');
+      heart.setAttribute('aria-label', 'مفضلة');
+      heart.textContent = v.fav ? '\u2764\uFE0F' : '\u{1F90D}';
+      heart.addEventListener('click', function(e){
+        e.stopPropagation();
+        var f = !v.fav;
+        putMeta(v.id, { fav: f }).then(function(){ v.fav = f; renderHome(); }, function(){});
+      });
+      b.append(vid, play, heart);
+      if (now - v.createdAt < FRESH){
+        var nw = document.createElement('span');
+        nw.className = 'newtag';
+        nw.textContent = 'جديد';
+        b.append(nw);
+      }
+      if (v.title){
+        var cap = document.createElement('span');
+        cap.className = 'cap';
+        cap.textContent = v.title;
+        b.append(cap);
+      }
+      b.addEventListener('click', function(){ openPlayer(i); });
+      grid.append(b);
+    });
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('#tabs .tabb'), function(b){
+    b.addEventListener('click', function(){ tab = b.dataset.tab; renderHome(); window.scrollTo(0, 0); });
+  });
+
+  /* ---------- player ---------- */
+  function openPlayer(start){
+    if (!shown.length) return;
+    Promise.all(shown.map(function(v){ return urlFor(v.id); })).then(function(){
+      buildPlayer(start);
+    }, function(){
+      $('#loadnote').textContent = 'مش قادرة أفتح الفيديو ده. جرّبي تاني.';
+      $('#loadnote').hidden = false;
+    });
+  }
+
+  function buildPlayer(start){
+    var track = $('#track');
+    var dots = $('#dots');
+    track.textContent = '';
+    dots.textContent = '';
+    shown.forEach(function(v, i){
+      var s = document.createElement('div');
+      s.className = 'slide';
+      s.dataset.i = String(i);
+      var vid = document.createElement('video');
+      vid.loop = true;
+      vid.setAttribute('playsinline', '');
+      vid.preload = Math.abs(i - start) <= 1 ? 'auto' : 'metadata';
+      vid.src = urls[v.id];
+      var badge = document.createElement('div');
+      badge.className = 'badge';
+      var tag = document.createElement('div');
+      tag.className = 'mute-tag';
+      tag.textContent = 'اضغطي عشان الصوت يشتغل';
+      s.append(vid, badge, tag);
+      s.addEventListener('click', function(){ tapSlide(s, vid); });
+      track.append(s);
+      var d = document.createElement('i');
+      d.style.setProperty('--pop', POPS[i % POPS.length]);
+      dots.append(d);
+    });
+    var many = shown.length > 1;
+    var picks = $('#picks');
+    picks.textContent = '';
+    picks.hidden = !many;
+    if (many) shown.forEach(function(v, i){
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.dataset.i = String(i);
+      b.setAttribute('aria-label', v.title || 'فيديو ' + (i + 1));
+      var pv = document.createElement('video');
+      pv.muted = true; pv.preload = 'metadata'; pv.setAttribute('playsinline', '');
+      pv.src = urls[v.id] + '#t=0.1';
+      b.append(pv);
+      b.addEventListener('click', function(){ showPicks(); var t = $('#track'); t.scrollTo({ top: i * t.clientHeight, behavior: 'smooth' }); });
+      picks.append(b);
+    });
+    if (many) showPicks();
+    $('#prevBtn').hidden = !many;
+    $('#nextBtn').hidden = !many;
+    dots.hidden = !many;
+
+    show('player');
+    cur = start;
+    track.scrollTop = start * track.clientHeight;
+    requestWake();
+
+    if (io) io.disconnect();
+    io = new IntersectionObserver(function(entries){
+      entries.forEach(function(en){
+        var i = parseInt(en.target.dataset.i, 10);
+        if (en.isIntersecting && en.intersectionRatio >= 0.6) activate(i);
+        else { var v = en.target.querySelector('video'); if (v) v.pause(); }
+      });
+    }, { root: track, threshold: [0, 0.6, 1] });
+    Array.prototype.forEach.call(track.children, function(s){ io.observe(s); });
+  }
+
+  function activate(i){
+    cur = i;
+    var track = $('#track');
+    var slides = Array.prototype.slice.call(track.children);
+    slides.forEach(function(s, j){ if (j !== i) s.querySelector('video').pause(); });
+    [i - 1, i + 1].forEach(function(j){ if (slides[j]) slides[j].querySelector('video').preload = 'auto'; });
+    Array.prototype.forEach.call($('#dots').children, function(d, j){ d.classList.toggle('on', j === i); });
+    var pk = $('#picks');
+    Array.prototype.forEach.call(pk.children, function(b, j){ b.classList.toggle('on', j === i); });
+    if (pk.children[i]) { var pb = pk.children[i]; pk.scrollTo({ left: pb.offsetLeft - (pk.clientWidth - pb.offsetWidth) / 2, behavior: 'smooth' }); }
+    $('#prevBtn').classList.toggle('off', i === 0);
+    $('#nextBtn').classList.toggle('off', i === slides.length - 1);
+    var s = slides[i];
+    if (!s) return;
+    s.classList.remove('user-paused');
+    startVideo(s, s.querySelector('video'));
+  }
+
+  function startVideo(s, v){
+    v.muted = false;
+    var p = v.play();
+    if (p && p.then){
+      p.then(function(){ s.classList.remove('silent'); }, function(){
+        v.muted = true;
+        var q = v.play();
+        if (q && q.then) q.then(function(){ s.classList.add('silent'); }, function(){});
+        else s.classList.add('silent');
+      });
+    }
+  }
+
+  var picksT = null;
+  function showPicks(){
+    var pk = $('#picks');
+    pk.classList.remove('off');
+    clearTimeout(picksT);
+    picksT = setTimeout(function(){ pk.classList.add('off'); }, 4500);
+  }
+
+  function tapSlide(s, v){
+    showPicks();
+    if (v.muted){
+      v.muted = false;
+      s.classList.remove('silent', 'user-paused');
+      var p = v.play(); if (p && p.catch) p.catch(function(){});
+      return;
+    }
+    if (v.paused){
+      s.classList.remove('user-paused');
+      var q = v.play(); if (q && q.catch) q.catch(function(){});
+    } else {
+      v.pause();
+      s.classList.add('user-paused');
+    }
+  }
+
+  function closePlayer(){
+    if (io){ io.disconnect(); io = null; }
+    var track = $('#track');
+    Array.prototype.forEach.call(track.querySelectorAll('video'), function(v){ v.pause(); });
+    track.textContent = '';
+    clearTimeout(picksT);
+    $('#picks').textContent = '';
+    releaseWake();
+  }
+
+  function requestWake(){
+    try {
+      if ('wakeLock' in navigator && !wake){
+        navigator.wakeLock.request('screen').then(function(l){
+          wake = l;
+          l.addEventListener('release', function(){ wake = null; });
+        }, function(){});
+      }
+    } catch(e){}
+  }
+  function releaseWake(){
+    try { if (wake) wake.release(); } catch(e){}
+    wake = null;
+  }
+  document.addEventListener('visibilitychange', function(){
+    if (document.visibilityState === 'visible' && current === 'player') requestWake();
+  });
+
+  $('#homeBtn').addEventListener('click', function(){ closePlayer(); show('home'); });
+  $('#prevBtn').addEventListener('click', function(){ var t = $('#track'); t.scrollBy({ top: -t.clientHeight, behavior: 'smooth' }); });
+  $('#nextBtn').addEventListener('click', function(){ var t = $('#track'); t.scrollBy({ top: t.clientHeight, behavior: 'smooth' }); });
+
+  /* ---------- time limit ---------- */
+  setInterval(function(){
+    if (current === 'player' && document.visibilityState === 'visible'){
+      elapsed += 1;
+      if (limitMin > 0 && elapsed >= limitMin * 60){
+        closePlayer();
+        show('done');
+      }
+    }
+  }, 1000);
+
+  makeHold($('#doneHold'), function(){ elapsed = 0; show('home'); });
+  makeHold($('#parentHold'), function(){ openParent(); });
+  $('#emptyAdd').addEventListener('click', function(){ openParent(); });
+  $('#backHome').addEventListener('click', function(){ show('home'); });
+
+  /* ---------- parent panel ---------- */
+  function openParent(){
+    renderParent(true);
+    show('parent');
+  }
+
+  function renderUsage(){
+    var el = $('#usage');
+    if (!videos.length){ el.textContent = ''; return; }
+    var sum = videos.reduce(function(a, v){ return a + (v.size || 0); }, 0);
+    var base = 'المحفوظ على التليفون: ' + fmtSize(sum);
+    el.textContent = base;
+    try {
+      if (navigator.storage && navigator.storage.estimate){
+        navigator.storage.estimate().then(function(e){
+          if (e && e.quota && e.quota > e.usage && videos.length) el.textContent = base + ' · المتاح تقريبًا: ' + fmtSize(e.quota - e.usage);
+        }, function(){});
+      }
+    } catch(e){}
+  }
+
+  function renderParent(force){
+    var sig = videos.map(function(v){ return v.id; }).join(',');
+    $('#fileInput').disabled = !storageOk;
+    $('#addLabel').classList.toggle('disabled', !storageOk);
+    var cn = $('#capnote');
+    if (!storageOk){ cn.hidden = false; cn.textContent = 'المتصفح ده مش بيسمح بحفظ الفيديوهات. افتحي التطبيق من متصفح عادي مش وضع التخفي.'; }
+    else cn.hidden = true;
+
+    $('#count').textContent = videos.length ? '(' + arNum(videos.length) + ')' : '';
+    $('#plistEmpty').hidden = videos.length > 0;
+    renderUsage();
+    Array.prototype.forEach.call(document.querySelectorAll('#chips .chip'), function(c){
+      c.setAttribute('aria-pressed', String(parseInt(c.dataset.min, 10) === limitMin));
+    });
+
+    if (!force && sig === parentSig) return;
+    parentSig = sig;
+    var list = $('#plist');
+    list.textContent = '';
+    videos.forEach(function(v){
+      var row = document.createElement('div');
+      row.className = 'row';
+      var th = document.createElement('video');
+      th.muted = true;
+      th.setAttribute('playsinline', '');
+      th.preload = 'metadata';
+      urlFor(v.id).then(function(u){ th.src = u + '#t=0.1'; }, function(){});
+      var input = document.createElement('input');
+      input.type = 'text';
+      input.id = 'title-' + v.id;
+      input.maxLength = 60;
+      input.value = v.title;
+      input.placeholder = 'اسم الفيديو (اختياري)';
+      input.setAttribute('aria-label', 'اسم الفيديو');
+      input.addEventListener('change', function(){
+        var t = input.value.trim().slice(0, 60);
+        putTitle(v.id, t).then(function(){ v.title = t; renderHome(); }, function(){
+          addStatus('الاسم').fail('ما اتحفظش، جرّبي تاني');
+        });
+      });
+      var del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'del';
+      del.textContent = 'حذف';
+      var armed = false, tm = null;
+      del.addEventListener('click', function(){
+        if (!armed){
+          armed = true;
+          del.textContent = 'تأكيد الحذف';
+          del.classList.add('armed');
+          tm = setTimeout(function(){ armed = false; del.textContent = 'حذف'; del.classList.remove('armed'); }, 4000);
+          return;
+        }
+        clearTimeout(tm);
+        del.disabled = true;
+        removeVideo(v.id).then(function(){
+          if (urls[v.id]){ try { URL.revokeObjectURL(urls[v.id]); } catch(e){} delete urls[v.id]; }
+          return reload();
+        }, function(){
+          del.disabled = false;
+          armed = false; del.textContent = 'حذف'; del.classList.remove('armed');
+          addStatus('الحذف').fail('ما اتحذفش، جرّبي تاني');
+        });
+      });
+      var cat = document.createElement('select');
+      cat.className = 'catsel';
+      cat.setAttribute('aria-label', 'القسم');
+      [['', 'القسم: الكل'], ['songs', '\u{1F3B5} أغاني'], ['cartoon', '\u{1F9F8} كرتون']].forEach(function(o){
+        var op = document.createElement('option'); op.value = o[0]; op.textContent = o[1]; cat.append(op);
+      });
+      cat.value = v.cat || '';
+      cat.addEventListener('change', function(){
+        var c = cat.value;
+        putMeta(v.id, { cat: c }).then(function(){ v.cat = c; renderHome(); }, function(){
+          addStatus('القسم').fail('ما اتحفظش، جرّبي تاني');
+        });
+      });
+      var mid = document.createElement('div');
+      mid.className = 'mid';
+      mid.append(input, cat);
+      row.append(th, mid, del);
+      list.append(row);
+    });
+  }
+
+  Array.prototype.forEach.call(document.querySelectorAll('#chips .chip'), function(c){
+    c.addEventListener('click', function(){
+      limitMin = parseInt(c.dataset.min, 10) || 0;
+      elapsed = 0;
+      saveLimit(limitMin);
+      Array.prototype.forEach.call(document.querySelectorAll('#chips .chip'), function(x){
+        x.setAttribute('aria-pressed', String(x === c));
+      });
+    });
+  });
+
+  /* ---------- adding videos ---------- */
+  function addStatus(name){
+    var row = document.createElement('div');
+    row.className = 'urow';
+    var n = document.createElement('span'); n.className = 'un'; n.textContent = name;
+    var s = document.createElement('span'); s.className = 'us';
+    row.append(n, s);
+    var box = $('#ustat');
+    box.append(row);
+    while (box.children.length > 8) box.removeChild(box.firstChild);
+    return {
+      set: function(t){ s.textContent = t; },
+      ok: function(t){ row.className = 'urow ok'; s.textContent = t; },
+      fail: function(t){ row.className = 'urow bad'; s.textContent = t; }
+    };
+  }
+
+  function errMsg(e){
+    var n = e && e.name;
+    if (n === 'QuotaExceededError') return 'مساحة التليفون خلصت';
+    if (n === 'DataCloneError' || n === 'InvalidStateError') return 'المتصفح ماقدرش يحفظ الفيديو ده';
+    return 'حصلت مشكلة، جرّبي تاني';
+  }
+
+  /* ---------- shrinking ---------- */
+  var QUALITY = {
+    small:  { dim: 640, vbps: 700000,  abps: 64000 },
+    medium: { dim: 960, vbps: 1500000, abps: 96000 },
+    off:    null
+  };
+  var quality = readQuality();
+  function readQuality(){
+    try { var q = localStorage.getItem('rahaf-quality'); return (q && q in QUALITY) ? q : 'small'; }
+    catch(e){ return 'small'; }
+  }
+  function saveQuality(q){ try { localStorage.setItem('rahaf-quality', q); } catch(e){} }
+  function paintQuality(){
+    Array.prototype.forEach.call(document.querySelectorAll('#qchips .chip'), function(c){
+      c.setAttribute('aria-pressed', String(c.dataset.q === quality));
+    });
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('#qchips .chip'), function(c){
+    c.addEventListener('click', function(){ quality = c.dataset.q; saveQuality(quality); paintQuality(); });
+  });
+  paintQuality();
+
+  /* Re-encode smaller in the browser. Runs in real time: takes about as long as the video.
+     Resolves with {file, skipped}. skipped = already small, kept as is. */
+  function compressVideo(file, q, onProgress){
+    return new Promise(function(resolve, reject){
+      if (!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) return reject({ code: 'nocompress' });
+      var url = URL.createObjectURL(file);
+      var v = document.createElement('video');
+      v.setAttribute('playsinline', '');
+      v.preload = 'auto';
+      v.src = url;
+      var done = false, raf = 0, actx = null, recRef = null;
+      function onHide(){
+        if (document.visibilityState !== 'hidden' || done) return;
+        done = true;
+        cleanup();
+        try { if (recRef && recRef.state !== 'inactive') recRef.stop(); } catch(e){}
+        reject({ code: 'interrupted' });
+      }
+      document.addEventListener('visibilitychange', onHide);
+      function cleanup(){
+        document.removeEventListener('visibilitychange', onHide);
+        cancelAnimationFrame(raf);
+        try { URL.revokeObjectURL(url); } catch(e){}
+        try { v.pause(); } catch(e){}
+        try { if (actx) actx.close(); } catch(e){}
+      }
+      function fail(){ if (done) return; done = true; cleanup(); reject({ code: 'compress' }); }
+      v.onerror = fail;
+      v.onloadedmetadata = function(){
+        var dur = v.duration;
+        if (!isFinite(dur) || dur <= 0 || !v.videoWidth) return fail();
+        var srcBps = file.size * 8 / dur;
+        var scale = Math.min(1, q.dim / Math.max(v.videoWidth, v.videoHeight));
+        if (scale >= 1 && srcBps <= (q.vbps + q.abps) * 1.25){
+          if (done) return;
+          done = true; cleanup();
+          return resolve({ file: file, skipped: true });
+        }
+        var w = Math.max(2, Math.round(v.videoWidth * scale / 2) * 2);
+        var h = Math.max(2, Math.round(v.videoHeight * scale / 2) * 2);
+        var canvas = document.createElement('canvas');
+        canvas.width = w; canvas.height = h;
+        var ctx = canvas.getContext('2d');
+        var stream = canvas.captureStream(30);
+        try {
+          var AC = window.AudioContext || window.webkitAudioContext;
+          actx = new AC();
+          var node = actx.createMediaElementSource(v);
+          var dest = actx.createMediaStreamDestination();
+          node.connect(dest);
+          dest.stream.getAudioTracks().forEach(function(t){ stream.addTrack(t); });
+          if (actx.state === 'suspended') actx.resume();
+        } catch(e){ actx = null; }
+        var mime = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'].filter(function(m){
+          try { return MediaRecorder.isTypeSupported(m); } catch(e){ return false; }
+        })[0];
+        var rec;
+        try {
+          rec = new MediaRecorder(stream, mime
+            ? { mimeType: mime, videoBitsPerSecond: q.vbps, audioBitsPerSecond: q.abps }
+            : { videoBitsPerSecond: q.vbps });
+        } catch(e){ return fail(); }
+        recRef = rec;
+        var chunks = [];
+        rec.ondataavailable = function(e){ if (e.data && e.data.size) chunks.push(e.data); };
+        rec.onerror = fail;
+        rec.onstop = function(){
+          if (done) return;
+          done = true;
+          cleanup();
+          var base = (rec.mimeType || mime || 'video/webm').split(';')[0];
+          var name = file.name.replace(/\.[^.]+$/, '') + (base.indexOf('mp4') >= 0 ? '.mp4' : '.webm');
+          resolve({ file: new File([new Blob(chunks, { type: base })], name, { type: base }), skipped: false });
+        };
+        function draw(){
+          if (done) return;
+          ctx.drawImage(v, 0, 0, w, h);
+          onProgress(Math.min(1, v.currentTime / dur));
+          raf = requestAnimationFrame(draw);
+        }
+        v.onended = function(){ cancelAnimationFrame(raf); if (rec.state !== 'inactive') rec.stop(); };
+        rec.start(1000);
+        v.muted = !actx;
+        var p = v.play();
+        if (p && p.then){
+          p.then(draw, function(){
+            v.muted = true;
+            var q2 = v.play();
+            if (q2 && q2.then) q2.then(draw, fail); else draw();
+          });
+        } else draw();
+      };
+    });
+  }
+
+  /* keep the screen on while work runs, and carry on after a call or a screen lock */
+  var upWake = null, busy = 0;
+  function holdAwake(){
+    try {
+      if ('wakeLock' in navigator && !upWake){
+        navigator.wakeLock.request('screen').then(function(l){
+          upWake = l;
+          l.addEventListener('release', function(){ upWake = null; });
+        }, function(){});
+      }
+    } catch(e){}
+  }
+  function freeAwake(){
+    try { if (upWake) upWake.release(); } catch(e){}
+    upWake = null;
+  }
+  document.addEventListener('visibilitychange', function(){
+    if (document.visibilityState === 'visible' && busy > 0) holdAwake();
+  });
+  function waitVisible(){
+    return new Promise(function(resolve){
+      if (document.visibilityState === 'visible') return resolve();
+      function f(){
+        if (document.visibilityState === 'visible'){
+          document.removeEventListener('visibilitychange', f);
+          setTimeout(resolve, 600);
+        }
+      }
+      document.addEventListener('visibilitychange', f);
+    });
+  }
+  function work(n){ busy += n; if (busy > 0) holdAwake(); else { busy = 0; freeAwake(); } }
+
+  /* Run fn(); if the screen went off or a call came in, wait and run it again. */
+  function withResume(st, fn){
+    var tries = 0;
+    function attempt(){
+      var hid = false;
+      function mark(){ if (document.visibilityState === 'hidden') hid = true; }
+      document.addEventListener('visibilitychange', mark);
+      return fn().then(function(r){
+        document.removeEventListener('visibilitychange', mark);
+        return r;
+      }, function(e){
+        document.removeEventListener('visibilitychange', mark);
+        if ((hid || (e && e.code === 'interrupted')) && tries < 6){
+          tries++;
+          st.set('اتوقف لما الشاشة طفت. هيكمّل أول ما ترجعي للتطبيق');
+          return waitVisible().then(attempt);
+        }
+        throw e;
+      });
+    }
+    return attempt();
+  }
+
+  function saved(a, b){
+    var d = a - b;
+    return d > 1048576 ? ' · وفّرنا ' + sizeMb(d) + ' ميجا' : '';
+  }
+
+  function addOne(f){
+    var st = addStatus(f.name);
+    if (f.type && f.type.indexOf('video/') !== 0){ st.fail('ده مش فيديو'); return Promise.resolve(); }
+    var q = QUALITY[quality];
+    var note = '';
+    function prep(){
+      if (!q) return Promise.resolve(f);
+      st.set('بيتصغّر... سيبي الشاشة منوّرة');
+      return withResume(st, function(){
+        return compressVideo(f, q, function(p){
+          st.set('بيتصغّر... ' + arNum(Math.round(p * 100)) + '٪ سيبي الشاشة منوّرة');
+        });
+      }).then(function(r){
+        if (r.skipped){ note = ' · حجمه صغير أصلاً'; return f; }
+        if (r.file.size >= f.size){ note = ' · اتحفظ كما هو'; return f; }
+        return r.file;
+      }, function(e){
+        if (e && e.code === 'interrupted') throw e;
+        note = ' · اتحفظ كما هو (ماقدرتش أصغّره)';
+        return f;
+      });
+    }
+    return prep().then(function(file){
+      st.set('بيتحفظ...');
+      return putVideo(file, { compressed: file !== f || !!q }).then(function(){
+        st.ok('تمت الإضافة' + saved(f.size, file.size) + note);
+        if (!askedPersist){
+          askedPersist = true;
+          try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function(){}); } catch(e){}
+        }
+        return reload();
+      });
+    }).catch(function(e){
+      st.fail(e && e.code === 'interrupted' ? 'اتوقف، ضيفيه تاني' : errMsg(e));
+    });
+  }
+
+  $('#fileInput').addEventListener('change', function(){
+    var files = Array.prototype.slice.call(this.files || []);
+    this.value = '';
+    if (!files.length) return;
+    work(files.length);
+    var chain = Promise.resolve();
+    files.forEach(function(f){
+      chain = chain.then(function(){ return addOne(f); }).then(function(){ work(-1); }, function(){ work(-1); });
+    });
+  });
+
+  /* shrink videos that are already saved */
+  var shrinking = false;
+  function shrinkSaved(){
+    if (shrinking) return;
+    var q = QUALITY[quality] || QUALITY.small;
+    var todo = videos.filter(function(v){ return !v.compressed; });
+    var btn = $('#shrinkBtn');
+    if (!todo.length){ addStatus('الفيديوهات المحفوظة').ok('كلها متصغّرة'); return; }
+    shrinking = true; btn.disabled = true;
+    work(todo.length);
+    var before = 0, after = 0;
+    var chain = Promise.resolve();
+    todo.forEach(function(v, i){
+      chain = chain.then(function(){
+        var st = addStatus((v.title || 'فيديو ' + arNum(videos.indexOf(v) + 1)) + ' (' + arNum(i + 1) + '/' + arNum(todo.length) + ')');
+        return getBlob(v.id).then(function(b){
+          if (!b) throw new Error('missing');
+          var f = new File([b], 'video', { type: b.type || v.type });
+          st.set('بيتصغّر... سيبي الشاشة منوّرة');
+          return withResume(st, function(){
+            return compressVideo(f, q, function(p){
+              st.set('بيتصغّر... ' + arNum(Math.round(p * 100)) + '٪ سيبي الشاشة منوّرة');
+            });
+          }).then(function(r){
+            before += f.size;
+            if (r.skipped || r.file.size >= f.size){
+              after += f.size;
+              return replaceVideo(v.id, null, true).then(function(){ st.ok('حجمه صغير أصلاً'); });
+            }
+            after += r.file.size;
+            return replaceVideo(v.id, r.file, true).then(function(){
+              if (urls[v.id]){ try { URL.revokeObjectURL(urls[v.id]); } catch(e){} delete urls[v.id]; }
+              st.ok('من ' + sizeMb(f.size) + ' ل ' + sizeMb(r.file.size) + ' ميجا');
+            });
+          });
+        }).catch(function(e){
+          st.fail(e && e.code === 'interrupted' ? 'اتوقف، جرّبي تاني' : 'ماقدرتش أصغّره');
+        }).then(function(){ work(-1); });
+      });
+    });
+    chain.then(function(){
+      shrinking = false; btn.disabled = false;
+      parentSig = '';
+      var s = addStatus('الخلاصة');
+      s.ok(after < before ? 'وفّرنا ' + sizeMb(before - after) + ' ميجا' : 'خلص');
+      return reload();
+    });
+  }
+  $('#shrinkBtn').addEventListener('click', shrinkSaved);
+
+  /* ---------- install help (only in the hosted app package) ---------- */
+  var isPkg = !!window.RAHAF_PWA;
+  var deferred = null;
+  function isStandalone(){
+    try { return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true; }
+    catch(e){ return false; }
+  }
+  function isIos(){
+    return /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  }
+  function renderInstall(){
+    var box = $('#installBox');
+    if (!isPkg){ box.hidden = true; return; }
+    box.hidden = false;
+    var t = $('#installText'), b = $('#installBtn');
+    b.hidden = true;
+    if (isStandalone()) t.textContent = 'التطبيق متثبّت على التليفون ✓ والفيديوهات بتشتغل من غير نت.';
+    else if (deferred){ t.textContent = 'ثبّتي التطبيق عشان يبقى له أيقونة على الشاشة الرئيسية.'; b.hidden = false; }
+    else if (isIos()) t.textContent = 'على الآيفون: من سفاري اضغطي زر المشاركة ثم «إضافة إلى الشاشة الرئيسية». بعدها افتحي التطبيق من الأيقونة وضيفي الفيديوهات من جواه.';
+    else t.textContent = 'من قائمة المتصفح (⋮) اختاري «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية».';
+  }
+  window.addEventListener('beforeinstallprompt', function(e){ e.preventDefault(); deferred = e; renderInstall(); });
+  window.addEventListener('appinstalled', function(){ deferred = null; renderInstall(); });
+  $('#installBtn').addEventListener('click', function(){
+    if (!deferred) return;
+    deferred.prompt();
+    deferred.userChoice.then(function(){ deferred = null; renderInstall(); }, function(){});
+  });
+
+  /* ---------- start ---------- */
+  function renderAll(){
+    renderHome();
+    renderParent(false);
+  }
+
+  function init(){
+    renderAll();
+    renderInstall();
+    openDb().then(listMeta).then(function(m){
+      videos = m;
+      loaded = true;
+      renderAll();
+    }, function(){
+      storageOk = false;
+      loaded = true;
+      renderAll();
+    });
+  }
+
+  init();
+})();
