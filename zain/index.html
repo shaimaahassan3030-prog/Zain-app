@@ -2086,4 +2086,20 @@ function exit(){home();window.scrollTo(0,0)}
 return {mic,home,welcome,gen,setName,gradeScr,setGrade,resetName,subjScr,resetGrade,setSub,open,mapScr,toggleAll,final,cert,lesson,learn,startQuiz,pick,pickL,tf,ordTap,nextQ,openGift,traceSkip,traceClear,review,say,sound,ask,play,ready,exit,ug,circ,circChk,hub,runGame,rgSay,rgS,rgAns,dbgW,stk,stkSay,ugSay};
 })();
 </script>
-<script>try{setTimeout(function(){if(window.SG){document.getElementById("app").hidden=true;document.getElementById("sg").hidden=false;SG.home()}},60)}catch(e){}</script><div id="ver" style="position:fixed;left:8px;bottom:6px;z-index:99998;font:700 12px sans-serif;color:#fff;background:rgba(22,50,79,.75);padding:3px 9px;border-radius:10px;pointer-events:none;direction:rtl">نسخة 28</div><script>if("serviceWorker"in navigator){window.addEventListener("load",function(){navigator.serviceWorker.register("sw.js").catch(function(){})})}</script></body></html>
+<script>try{setTimeout(function(){if(window.SG){document.getElementById("app").hidden=true;document.getElementById("sg").hidden=false;SG.home()}},60)}catch(e){}</script><div id="ver" style="position:fixed;left:8px;bottom:6px;z-index:99998;font:700 12px sans-serif;color:#fff;background:rgba(22,50,79,.75);padding:3px 9px;border-radius:10px;pointer-events:none;direction:rtl">نسخة 29</div><script>if("serviceWorker"in navigator){window.addEventListener("load",function(){navigator.serviceWorker.register("sw.js").catch(function(){})})}</script><style>#sg .sg-top{position:sticky;top:0;z-index:30;background:#e6f3ffee;padding:6px 0;margin-top:-6px}
+#zt{position:fixed;left:50%;bottom:70px;transform:translateX(-50%);background:#25205a;color:#fff;padding:10px 18px;border-radius:14px;font:700 15px sans-serif;z-index:99999;direction:rtl;box-shadow:0 4px 12px #0004}</style>
+<script>(function(){try{
+var flag=0,tt=null;
+function say(t){var e=document.getElementById('zt');if(!e){e=document.createElement('div');e.id='zt';document.body.appendChild(e)}e.textContent=t;e.hidden=false;clearTimeout(tt);tt=setTimeout(function(){e.hidden=true},2000)}
+history.replaceState({z:0},'');history.pushState({z:1},'');
+window.addEventListener('popstate',function(){
+ var sg=document.getElementById('sg');
+ if(sg&&!sg.hidden){
+  var map=!!sg.querySelector('.sg-hello');
+  var b=sg.querySelector('.sg-top .sg-back');
+  if(!map&&b){history.pushState({z:1},'');b.click();window.scrollTo(0,0);sg.scrollTop=0;return}
+ }
+ if(flag){history.back();return}
+ flag=1;setTimeout(function(){flag=0},2200);history.pushState({z:1},'');say('اضغطي رجوع مرة تانية للخروج');
+});
+}catch(e){}})();</script></body></html>
