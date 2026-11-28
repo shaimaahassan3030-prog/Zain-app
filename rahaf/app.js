@@ -525,6 +525,7 @@
   });
 
   /* ---------- adding videos ---------- */
+  var failList = [];
   function addStatus(name){
     var row = document.createElement('div');
     row.className = 'urow';
@@ -533,11 +534,17 @@
     row.append(n, s);
     var box = $('#ustat');
     box.append(row);
-    while (box.children.length > 8) box.removeChild(box.firstChild);
+    var kids = box.children;
+    while (kids.length > 8){
+      var old = null;
+      for (var k = 0; k < kids.length; k++){ if (kids[k].className.indexOf('bad') < 0){ old = kids[k]; break; } }
+      if (!old) break;
+      box.removeChild(old);
+    }
     return {
       set: function(t){ s.textContent = t; },
       ok: function(t){ row.className = 'urow ok'; s.textContent = t; },
-      fail: function(t){ row.className = 'urow bad'; s.textContent = t; }
+      fail: function(t){ row.className = 'urow bad'; s.textContent = t; failList.push({ name: name, why: t }); }
     };
   }
 
@@ -768,11 +775,36 @@
     this.value = '';
     if (!files.length) return;
     work(files.length);
+    failList = [];
     var chain = Promise.resolve();
     files.forEach(function(f){
       chain = chain.then(function(){ return addOne(f); }).then(function(){ work(-1); }, function(){ work(-1); });
     });
+    chain.then(function(){ showSummary(files.length, failList.slice()); });
   });
+
+  function showSummary(total, bad){
+    var old = $('#sumbox'); if (old) old.remove();
+    var box = document.createElement('div');
+    box.id = 'sumbox';
+    box.className = 'sumbox' + (bad.length ? ' bad' : ' ok');
+    var t = document.createElement('div'); t.className = 'sumt';
+    t.textContent = bad.length
+      ? 'اتضاف ' + arNum(total - bad.length) + ' من ' + arNum(total) + '. دول ما اتضافوش:'
+      : 'تمام، اتضافوا كلهم (' + arNum(total) + ')';
+    box.append(t);
+    bad.forEach(function(b){
+      var r = document.createElement('div'); r.className = 'sumr';
+      var n = document.createElement('b'); n.textContent = b.name;
+      var w = document.createElement('span'); w.textContent = b.why;
+      r.append(n, w); box.append(r);
+    });
+    var ok = document.createElement('button');
+    ok.type = 'button'; ok.className = 'btn ghost block'; ok.textContent = 'تمام';
+    ok.addEventListener('click', function(){ box.remove(); });
+    box.append(ok);
+    var st = $('#ustat'); st.parentNode.insertBefore(box, st);
+  }
 
   /* shrink videos that are already saved */
   var shrinking = false;
