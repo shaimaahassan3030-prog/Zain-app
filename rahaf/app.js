@@ -556,8 +556,8 @@
   };
   var quality = readQuality();
   function readQuality(){
-    try { var q = localStorage.getItem('rahaf-quality'); return (q && q in QUALITY) ? q : 'small'; }
-    catch(e){ return 'small'; }
+    try { var q = localStorage.getItem('rahaf-quality'); return (q && q in QUALITY) ? q : 'off'; }
+    catch(e){ return 'off'; }
   }
   function saveQuality(q){ try { localStorage.setItem('rahaf-quality', q); } catch(e){} }
   function paintQuality(){
