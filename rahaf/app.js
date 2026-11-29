@@ -849,6 +849,51 @@
     var st = $('#ustat'); st.parentNode.insertBefore(box, st);
   }
 
+  /* remove duplicate videos (same size and type): keep one copy of each */
+  function dupScore(v){ return (v.fav ? 4 : 0) + (v.cat ? 2 : 0) + (v.title ? 1 : 0); }
+  function findDups(){
+    var groups = {}, del = [];
+    videos.forEach(function(v){ if (v.size > 0) (groups[v.size + '|' + (v.type || '')] = groups[v.size + '|' + (v.type || '')] || []).push(v); });
+    Object.keys(groups).forEach(function(k){
+      var g = groups[k]; if (g.length < 2) return;
+      g.sort(function(a, b){ return dupScore(b) - dupScore(a) || a.createdAt - b.createdAt; });
+      del = del.concat(g.slice(1));
+    });
+    return del;
+  }
+  function dupBox(text, buttons){
+    var old = $('#sumbox'); if (old) old.remove();
+    var box = document.createElement('div');
+    box.id = 'sumbox'; box.className = 'sumbox ok';
+    var t = document.createElement('div'); t.className = 'sumt'; t.textContent = text; box.append(t);
+    buttons.forEach(function(b){
+      var x = document.createElement('button');
+      x.type = 'button'; x.className = 'btn ' + (b.ghost ? 'ghost ' : '') + 'block'; x.textContent = b.label;
+      x.addEventListener('click', b.fn); box.append(x);
+    });
+    var st = $('#ustat'); st.parentNode.insertBefore(box, st);
+    return box;
+  }
+  $('#dedupBtn').addEventListener('click', function(){
+    var del = findDups();
+    if (!del.length){ dupBox('مفيش فيديوهات متكررة', [{ label: 'تمام', ghost: true, fn: function(){ $('#sumbox').remove(); } }]); return; }
+    dupBox('لقيت ' + arNum(del.length) + ' فيديو متكرر (نسخ زيادة من نفس الفيديو). أمسحهم وأسيب نسخة واحدة من كل فيديو؟', [
+      { label: 'أيوه، امسحي ' + arNum(del.length), fn: function(){
+        var n = 0, chain = Promise.resolve();
+        del.forEach(function(v){
+          chain = chain.then(function(){ return removeVideo(v.id); }).then(function(){
+            if (urls[v.id]){ try { URL.revokeObjectURL(urls[v.id]); } catch(e){} delete urls[v.id]; }
+            n++;
+          }, function(){});
+        });
+        chain.then(function(){ parentSig = ''; return reload(); }).then(function(){
+          dupBox('اتمسح ' + arNum(n) + ' فيديو متكرر', [{ label: 'تمام', ghost: true, fn: function(){ $('#sumbox').remove(); } }]);
+        });
+      } },
+      { label: 'لأ', ghost: true, fn: function(){ $('#sumbox').remove(); } }
+    ]);
+  });
+
   /* shrink videos that are already saved */
   var shrinking = false;
   function shrinkSaved(){
