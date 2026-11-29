@@ -128,6 +128,9 @@
       return urls[id];
     });
   }
+  function lightReload(){
+    return listMeta().then(function(m){ videos = m; var c = $('#count'); if (c) c.textContent = videos.length ? '(' + arNum(videos.length) + ')' : ''; });
+  }
   function reload(){
     return listMeta().then(function(m){ videos = m; renderAll(); });
   }
@@ -163,6 +166,22 @@
     });
   }
   var TABMSG = { all: '', new: 'مفيش فيديوهات جديدة الأسبوع ده.', songs: 'مفيش أغاني لسه.', cartoon: 'مفيش كرتون لسه.', fav: 'اضغطي على القلب في أي فيديو وهيظهر هنا.' };
+  /* only give a thumbnail video its file while it is on screen: 100 live videos at once crash the phone */
+  var lazyIO = null;
+  function lazyVideo(vid, id){
+    vid.dataset.vid = id;
+    if (!('IntersectionObserver' in window)){ urlFor(id).then(function(u){ vid.src = u + '#t=0.1'; }, function(){}); return; }
+    if (!lazyIO) lazyIO = new IntersectionObserver(function(es){
+      es.forEach(function(e){
+        var v = e.target;
+        if (e.isIntersecting){
+          if (!v.getAttribute('src')) urlFor(v.dataset.vid).then(function(u){ if (!v.getAttribute('src')) v.src = u + '#t=0.1'; }, function(){});
+        } else if (v.getAttribute('src')){ v.removeAttribute('src'); try { v.load(); } catch(x){} }
+      });
+    }, { rootMargin: '250px' });
+    lazyIO.observe(vid);
+  }
+
   function renderHome(){
     var grid = $('#grid');
     grid.textContent = '';
@@ -195,7 +214,7 @@
       vid.setAttribute('playsinline', '');
       vid.preload = 'metadata';
       vid.tabIndex = -1;
-      urlFor(v.id).then(function(u){ vid.src = u + '#t=0.1'; }, function(){});
+      lazyVideo(vid, v.id);
       var play = document.createElement('span');
       play.className = 'play';
       var heart = document.createElement('span');
@@ -252,8 +271,9 @@
       var vid = document.createElement('video');
       vid.loop = true;
       vid.setAttribute('playsinline', '');
-      vid.preload = Math.abs(i - start) <= 1 ? 'auto' : 'metadata';
-      vid.src = urls[v.id];
+      vid.preload = Math.abs(i - start) <= 1 ? 'auto' : 'none';
+      vid.dataset.vid = v.id;
+      if (Math.abs(i - start) <= 1) vid.src = urls[v.id];
       var badge = document.createElement('div');
       badge.className = 'badge';
       var tag = document.createElement('div');
@@ -277,7 +297,7 @@
       b.setAttribute('aria-label', v.title || 'فيديو ' + (i + 1));
       var pv = document.createElement('video');
       pv.muted = true; pv.preload = 'metadata'; pv.setAttribute('playsinline', '');
-      pv.src = urls[v.id] + '#t=0.1';
+      lazyVideo(pv, v.id);
       b.append(pv);
       b.addEventListener('click', function(){ showPicks(); var t = $('#track'); t.scrollTo({ top: i * t.clientHeight, behavior: 'smooth' }); });
       picks.append(b);
@@ -308,7 +328,14 @@
     var track = $('#track');
     var slides = Array.prototype.slice.call(track.children);
     slides.forEach(function(s, j){ if (j !== i) s.querySelector('video').pause(); });
-    [i - 1, i + 1].forEach(function(j){ if (slides[j]) slides[j].querySelector('video').preload = 'auto'; });
+    slides.forEach(function(sl, j){
+      var vv = sl.querySelector('video');
+      if (Math.abs(j - i) <= 1){
+        if (!vv.getAttribute('src') && urls[vv.dataset.vid]){ vv.preload = 'auto'; vv.src = urls[vv.dataset.vid]; }
+      } else if (Math.abs(j - i) > 2 && vv.getAttribute('src')){
+        vv.pause(); vv.removeAttribute('src'); try { vv.load(); } catch(x){}
+      }
+    });
     Array.prototype.forEach.call($('#dots').children, function(d, j){ d.classList.toggle('on', j === i); });
     var pk = $('#picks');
     Array.prototype.forEach.call(pk.children, function(b, j){ b.classList.toggle('on', j === i); });
@@ -454,7 +481,7 @@
       th.muted = true;
       th.setAttribute('playsinline', '');
       th.preload = 'metadata';
-      urlFor(v.id).then(function(u){ th.src = u + '#t=0.1'; }, function(){});
+      lazyVideo(th, v.id);
       var input = document.createElement('input');
       input.type = 'text';
       input.id = 'title-' + v.id;
@@ -796,7 +823,7 @@
           askedPersist = true;
           try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function(){}); } catch(e){}
         }
-        return reload();
+        return lightReload();
       });
     }).catch(function(e){
       st.fail(e && e.code === 'interrupted' ? 'اتوقف، ضيفيه تاني' : errMsg(e));
@@ -814,7 +841,7 @@
     files.forEach(function(f){
       chain = chain.then(function(){ return addOne(f); }).then(function(){ batchDone(f.name); work(-1); }, function(){ batchDone(f.name); work(-1); });
     });
-    chain.then(function(){ batchClear(); showSummary(files.length, failList.slice(), skipCount); });
+    chain.then(function(){ batchClear(); return reload(); }).then(function(){ showSummary(files.length, failList.slice(), skipCount); });
   });
 
   var BKEY = 'rahaf-batch';
