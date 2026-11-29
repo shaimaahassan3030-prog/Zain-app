@@ -675,7 +675,31 @@
 
   /* keep the screen on while work runs, and carry on after a call or a screen lock */
   var upWake = null, busy = 0;
+  /* a silent sound keeps Android from freezing the page when the screen goes off */
+  var keepA = null;
+  function keepAliveOn(){
+    try {
+      if (keepA) return;
+      var n = 16000, b = new ArrayBuffer(44 + n * 2), v = new DataView(b);
+      var w = function(o, s){ for (var i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+      w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVE'); w(12, 'fmt '); v.setUint32(16, 16, true);
+      v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, 8000, true); v.setUint32(28, 16000, true);
+      v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
+      for (var i = 0; i < n; i++) v.setInt16(44 + i * 2, (i % 2 ? 2 : -2), true);
+      keepA = new Audio(URL.createObjectURL(new Blob([b], { type: 'audio/wav' })));
+      keepA.loop = true;
+      var p = keepA.play(); if (p && p.catch) p.catch(function(){});
+      if ('mediaSession' in navigator && window.MediaMetadata) navigator.mediaSession.metadata = new MediaMetadata({ title: 'بيضيف الفيديوهات...', artist: 'رهف تيوب' });
+    } catch(e){}
+  }
+  function keepAliveOff(){
+    try {
+      if (keepA){ keepA.pause(); keepA.removeAttribute('src'); keepA = null; }
+      if ('mediaSession' in navigator) navigator.mediaSession.metadata = null;
+    } catch(e){}
+  }
   function holdAwake(){
+    keepAliveOn();
     try {
       if ('wakeLock' in navigator && !upWake){
         navigator.wakeLock.request('screen').then(function(l){
@@ -686,6 +710,7 @@
     } catch(e){}
   }
   function freeAwake(){
+    keepAliveOff();
     try { if (upWake) upWake.release(); } catch(e){}
     upWake = null;
   }
@@ -817,9 +842,13 @@
       var r = document.createElement('div'); r.className = 'sumr';
       var nn = document.createElement('b'); nn.textContent = n; r.append(nn); box.append(r);
     });
+    var go = document.createElement('button');
+    go.type = 'button'; go.className = 'btn block'; go.textContent = 'كمّلي: اختاري الفيديوهات تاني';
+    go.addEventListener('click', function(){ var fi = $('#fileInput'); if (fi) fi.click(); });
     var ok = document.createElement('button');
     ok.type = 'button'; ok.className = 'btn ghost block'; ok.textContent = 'تمام';
     ok.addEventListener('click', function(){ batchClear(); box.remove(); });
+    box.insertBefore(go, box.children[1]);
     box.append(ok);
     var st = $('#ustat'); st.parentNode.insertBefore(box, st);
   }
