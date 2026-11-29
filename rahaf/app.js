@@ -76,7 +76,7 @@
   }
   function putVideo(file, extra){
     var id = 'v' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-    var meta = { id: id, title: '', createdAt: Date.now(), size: file.size, type: file.type || 'video/mp4', compressed: !!(extra && extra.compressed) };
+    var meta = { id: id, title: '', createdAt: Date.now(), size: file.size, type: file.type || 'video/mp4', compressed: !!(extra && extra.compressed), srcKey: (extra && extra.srcKey) || '' };
     return tx(['meta', 'blobs'], 'readwrite', function(t){
       t.objectStore('blobs').put(file, id);
       t.objectStore('meta').put(meta);
@@ -544,7 +544,8 @@
     return {
       set: function(t){ s.textContent = t; },
       ok: function(t){ row.className = 'urow ok'; s.textContent = t; },
-      fail: function(t){ row.className = 'urow bad'; s.textContent = t; failList.push({ name: name, why: t }); }
+      fail: function(t){ row.className = 'urow bad'; s.textContent = t; failList.push({ name: name, why: t }); },
+      skip: function(t){ row.className = 'urow'; s.textContent = t; }
     };
   }
 
@@ -733,8 +734,15 @@
     return d > 1048576 ? ' · وفّرنا ' + sizeMb(d) + ' ميجا' : '';
   }
 
+  var skipCount = 0;
+  function srcKeyOf(f){ return f.name + '|' + f.size; }
+  function alreadySaved(f){
+    var k = srcKeyOf(f);
+    return videos.some(function(v){ return v.srcKey === k || (!v.srcKey && !v.compressed && v.size === f.size); });
+  }
   function addOne(f){
     var st = addStatus(f.name);
+    if (alreadySaved(f)){ skipCount++; st.skip('اتضاف قبل كده، اتخطّى'); return Promise.resolve(); }
     if (f.type && f.type.indexOf('video/') !== 0){ st.fail('ده مش فيديو'); return Promise.resolve(); }
     var q = QUALITY[quality];
     var note = '';
@@ -757,7 +765,7 @@
     }
     return prep().then(function(file){
       st.set('بيتحفظ...');
-      return putVideo(file, { compressed: file !== f || !!q }).then(function(){
+      return putVideo(file, { compressed: file !== f || !!q, srcKey: srcKeyOf(f) }).then(function(){
         st.ok('تمت الإضافة' + saved(f.size, file.size) + note);
         if (!askedPersist){
           askedPersist = true;
@@ -775,23 +783,58 @@
     this.value = '';
     if (!files.length) return;
     work(files.length);
-    failList = [];
+    failList = []; skipCount = 0;
+    batchSave({ total: files.length, pending: files.map(function(f){ return f.name; }) });
     var chain = Promise.resolve();
     files.forEach(function(f){
-      chain = chain.then(function(){ return addOne(f); }).then(function(){ work(-1); }, function(){ work(-1); });
+      chain = chain.then(function(){ return addOne(f); }).then(function(){ batchDone(f.name); work(-1); }, function(){ batchDone(f.name); work(-1); });
     });
-    chain.then(function(){ showSummary(files.length, failList.slice()); });
+    chain.then(function(){ batchClear(); showSummary(files.length, failList.slice(), skipCount); });
   });
 
-  function showSummary(total, bad){
+  var BKEY = 'rahaf-batch';
+  function batchSave(b){ try { localStorage.setItem(BKEY, JSON.stringify(b)); } catch(e){} }
+  function batchLoad(){ try { return JSON.parse(localStorage.getItem(BKEY) || 'null'); } catch(e){ return null; } }
+  function batchClear(){ try { localStorage.removeItem(BKEY); } catch(e){} }
+  function batchDone(name){
+    var b = batchLoad(); if (!b) return;
+    var i = b.pending.indexOf(name); if (i >= 0) b.pending.splice(i, 1);
+    batchSave(b);
+  }
+  function showPending(){
+    var b = batchLoad();
+    if (!b || !b.pending || !b.pending.length) return;
+    var old = $('#sumbox'); if (old) old.remove();
+    var box = document.createElement('div');
+    box.id = 'sumbox'; box.className = 'sumbox bad';
+    var t = document.createElement('div'); t.className = 'sumt';
+    t.textContent = 'الإضافة الأخيرة وقفت قبل ما تخلص. فاضل ' + arNum(b.pending.length) + ' فيديو من ' + arNum(b.total) + ' ما اتضافوش:';
+    box.append(t);
+    var tip = document.createElement('div'); tip.className = 'sumr';
+    var tb = document.createElement('span'); tb.textContent = 'اختاري الفيديوهات كلها تاني، والتطبيق هيتخطّى اللي اتضاف قبل كده ويضيف الباقي بس.';
+    tip.append(tb); box.append(tip);
+    b.pending.slice(0, 40).forEach(function(n){
+      var r = document.createElement('div'); r.className = 'sumr';
+      var nn = document.createElement('b'); nn.textContent = n; r.append(nn); box.append(r);
+    });
+    var ok = document.createElement('button');
+    ok.type = 'button'; ok.className = 'btn ghost block'; ok.textContent = 'تمام';
+    ok.addEventListener('click', function(){ batchClear(); box.remove(); });
+    box.append(ok);
+    var st = $('#ustat'); st.parentNode.insertBefore(box, st);
+  }
+  setTimeout(showPending, 600);
+
+  function showSummary(total, bad, skipped){
     var old = $('#sumbox'); if (old) old.remove();
     var box = document.createElement('div');
     box.id = 'sumbox';
     box.className = 'sumbox' + (bad.length ? ' bad' : ' ok');
     var t = document.createElement('div'); t.className = 'sumt';
+    var sk = skipped ? ' (منهم ' + arNum(skipped) + ' كانوا متضافين قبل كده)' : '';
     t.textContent = bad.length
-      ? 'اتضاف ' + arNum(total - bad.length) + ' من ' + arNum(total) + '. دول ما اتضافوش:'
-      : 'تمام، اتضافوا كلهم (' + arNum(total) + ')';
+      ? 'اتضاف ' + arNum(total - bad.length) + ' من ' + arNum(total) + sk + '. دول ما اتضافوش:'
+      : 'تمام، اتضافوا كلهم (' + arNum(total) + ')' + sk;
     box.append(t);
     bad.forEach(function(b){
       var r = document.createElement('div'); r.className = 'sumr';
