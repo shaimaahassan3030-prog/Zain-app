@@ -2061,8 +2061,8 @@ function finish(ok,msg){const q=Q.qs[Q.i];q.done=1;let pts=0;
  document.querySelectorAll('.sg-yn button').forEach(b=>b.disabled=true);
  {const _q=Q,_i=Q.i;setTimeout(()=>{if(Q===_q&&Q.i===_i&&document.getElementById('fb')&&!document.getElementById('rgq'))nextQ()},ok?1700:3000)}}
 function nextQ(){Q.i++;if(Q.i==5&&!Q.gifted&&Q.qs.length>=10){Q.gifted=1;gift();return}if(Q.i>=Q.qs.length)return result();ask();}
-function gift(){$.innerHTML=topbar(title(),'SG.home()')+dots()+`<div class="sg-gift" onclick="SG.openGift()">🎁</div><div style="text-align:center;font-size:34px;font-weight:800;color:var(--pink)">Surprise!</div><div style="text-align:center;font-size:18px">Tap to open</div><div class="sg-ar" style="text-align:center;margin-top:6px">اضغط عشان تفتح المفاجأة</div>`;}
-function openGift(){Q.pts+=5;$.innerHTML=topbar(title(),'SG.home()')+dots()+`<div class="sg-gift" style="animation:none">🌟</div><div style="text-align:center;font-size:34px;font-weight:800;color:var(--pink)">+5 ⭐</div><button class="sg-btn" onclick="SG.ask()">Next ▶</button>`;}
+function gift(){$.innerHTML=topbar(title(),qb())+dots()+`<div class="sg-gift" onclick="SG.openGift()">🎁</div><div style="text-align:center;font-size:34px;font-weight:800;color:var(--pink)">Surprise!</div><div style="text-align:center;font-size:18px">Tap to open</div><div class="sg-ar" style="text-align:center;margin-top:6px">اضغط عشان تفتح المفاجأة</div>`;}
+function openGift(){Q.pts+=5;$.innerHTML=topbar(title(),qb())+dots()+`<div class="sg-gift" style="animation:none">🌟</div><div style="text-align:center;font-size:34px;font-weight:800;color:var(--pink)">+5 ⭐</div><button class="sg-btn" onclick="SG.ask()">Next ▶</button>`;}
 function result(){const n=Q.qs.length,c=Q.ok,r=c/n,st=r>=.9?3:r>=.8?2:r>=.5?1:0,p=P(Q.gid);
  let newPiece=false;if(Q.gid==Q.id&&!Q.mode&&c>=8&&!S.pieces[Q.id]){S.pieces[Q.id]=1;newPiece=true}let champ=false;if(Q.id=='all'&&Q.mode=='test'&&r>=.8){champ=true;S.champ=1}
  const first=!p.stars&&st>0;if(st>p.stars)p.stars=st;if(Q.mode=='write')p.write=true;S.jar+=Q.pts;
@@ -2077,8 +2077,9 @@ function result(){const n=Q.qs.length,c=Q.ok,r=c/n,st=r>=.9?3:r>=.8?2:r>=.5?1:0,
  <button class="sg-btn" onclick="SG.startQuiz('${Q.id}'${Q.mode?`,'${Q.mode}'`:''})">↻ Play again</button>
  ${Q.wrong.length?`<button class="sg-btn sg-p" onclick="SG.review()">راجع أخطاءك: ${[...new Set(Q.wrong)].join(', ')}</button>`:''}
  ${nx?`<button class="sg-btn sg-w" onclick="SG.lesson('${nx.id}')">Next lesson ▶</button>`:`<button class="sg-btn sg-w" onclick="SG.home()">Home</button>`}`;}
+function qb(){return /^U\d+$/.test(Q.id)?`SG.ug(${+Q.id.slice(1)})`:Q.id=='all'?'SG.home()':`SG.lesson('${Q.id}')`}
 function review(){const ws=[...new Set(Q.wrong)].map(e=>ALLW.find(w=>w.en==e)).filter(Boolean);
- $.innerHTML=topbar('Review','SG.home()')+`<div class="sg-wgrid">${ws.map(w=>`<button class="sg-wc" onclick="SG.say('${esc(w.en)}',.5)"><img src="${img(w.k)}"><b>${w.en}</b><span class="sg-ar" style="font-size:16px">${w.ar}</span></button>`).join('')}</div><button class="sg-btn sg-w" onclick="SG.home()">Home</button>`;}
+ $.innerHTML=topbar('Review',qb())+`<div class="sg-wgrid">${ws.map(w=>`<button class="sg-wc" onclick="SG.say('${esc(w.en)}',.5)"><img src="${img(w.k)}"><b>${w.en}</b><span class="sg-ar" style="font-size:16px">${w.ar}</span></button>`).join('')}</div><button class="sg-btn sg-w" onclick="${qb()}">${/^U\d+$/.test(Q.id)?'رجوع لألعاب الوحدة ▶':Q.id=='all'?'Home':'رجوع للدرس ▶'}</button>`;}
 
 function play(){Q.qs[Q.i].played=1;ask()}
 function ready(id){P(id).listen=true;save();lesson(id)}
@@ -2086,7 +2087,7 @@ function exit(){home();window.scrollTo(0,0)}
 return {mic,home,welcome,gen,setName,gradeScr,setGrade,resetName,subjScr,resetGrade,setSub,open,mapScr,toggleAll,final,cert,lesson,learn,startQuiz,pick,pickL,tf,ordTap,nextQ,openGift,traceSkip,traceClear,review,say,sound,ask,play,ready,exit,ug,circ,circChk,hub,runGame,rgSay,rgS,rgAns,dbgW,stk,stkSay,ugSay};
 })();
 </script>
-<script>try{setTimeout(function(){if(window.SG){document.getElementById("app").hidden=true;document.getElementById("sg").hidden=false;SG.home()}},60)}catch(e){}</script><div id="ver" style="position:fixed;left:8px;bottom:6px;z-index:99998;font:700 12px sans-serif;color:#fff;background:rgba(22,50,79,.75);padding:3px 9px;border-radius:10px;pointer-events:none;direction:rtl">نسخة 30</div><script>if("serviceWorker"in navigator){window.addEventListener("load",function(){navigator.serviceWorker.register("sw.js").catch(function(){})})}</script><style>#sg .sg-top{position:sticky;top:0;z-index:30;background:#e6f3ffee;padding:6px 0;margin-top:-6px}
+<script>try{setTimeout(function(){if(window.SG){document.getElementById("app").hidden=true;document.getElementById("sg").hidden=false;SG.home()}},60)}catch(e){}</script><div id="ver" style="position:fixed;left:8px;bottom:6px;z-index:99998;font:700 12px sans-serif;color:#fff;background:rgba(22,50,79,.75);padding:3px 9px;border-radius:10px;pointer-events:none;direction:rtl">نسخة 31</div><script>if("serviceWorker"in navigator){window.addEventListener("load",function(){navigator.serviceWorker.register("sw.js").catch(function(){})})}</script><style>#sg .sg-top{position:sticky;top:0;z-index:30;background:#e6f3ffee;padding:6px 0;margin-top:-6px}
 #zt{position:fixed;left:50%;bottom:70px;transform:translateX(-50%);background:#25205a;color:#fff;padding:10px 18px;border-radius:14px;font:700 15px sans-serif;z-index:99999;direction:rtl;box-shadow:0 4px 12px #0004}</style>
 <script>(function(){try{
 var flag=0,tt=null;
