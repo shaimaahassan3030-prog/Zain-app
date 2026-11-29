@@ -838,10 +838,11 @@
     var tip = document.createElement('div'); tip.className = 'sumr';
     var tb = document.createElement('span'); tb.textContent = 'اختاري الفيديوهات كلها تاني، والتطبيق هيتخطّى اللي اتضاف قبل كده ويضيف الباقي بس.';
     tip.append(tb); box.append(tip);
-    b.pending.slice(0, 40).forEach(function(n){
+    b.pending.slice(0, 8).forEach(function(n){
       var r = document.createElement('div'); r.className = 'sumr';
       var nn = document.createElement('b'); nn.textContent = n; r.append(nn); box.append(r);
     });
+    if (b.pending.length > 8){ var more = document.createElement('div'); more.className = 'sumr'; var ms = document.createElement('span'); ms.textContent = 'و' + arNum(b.pending.length - 8) + ' فيديو غيرهم'; more.append(ms); box.append(more); }
     var go = document.createElement('button');
     go.type = 'button'; go.className = 'btn block'; go.textContent = 'كمّلي: اختاري الفيديوهات تاني';
     go.addEventListener('click', function(){ var fi = $('#fileInput'); if (fi) fi.click(); });
