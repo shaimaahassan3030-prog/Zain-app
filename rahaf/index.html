@@ -45,12 +45,12 @@ h1{margin:0; font-family:var(--font-display); font-weight:800; font-size:40px; l
 h1 b{color:var(--sun)}
 .grid{display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:14px; max-width:560px; margin-inline:auto}
 .tile{
-  position:relative; aspect-ratio:4/5; padding:0; cursor:pointer; overflow:hidden;
+  position:relative; aspect-ratio:4/5; min-height:0; contain:size; padding:0; cursor:pointer; overflow:hidden;
   border:5px solid var(--pop); border-radius:28px; background:var(--surface);
   transition:transform .12s ease;
 }
 .tile:active{transform:scale(.96)}
-.tile video{display:block; width:100%; height:100%; object-fit:cover; pointer-events:none}
+.tile video{position:absolute; inset:0; display:block; width:100%; height:100%; object-fit:cover; pointer-events:none}
 .tile .play{position:absolute; top:12px; right:12px; width:50px; height:50px; border-radius:50%; background:var(--pop); display:grid; place-items:center}
 .tile .play::before{content:""; margin-left:4px; border-left:18px solid var(--on-pop); border-top:11px solid transparent; border-bottom:11px solid transparent}
 .tile .cap{position:absolute; inset-inline:0; bottom:0; padding:30px 14px 12px; text-align:start; font-weight:700; font-size:17px; line-height:1.3; background:linear-gradient(transparent, rgba(13,10,26,.88))}
@@ -263,7 +263,7 @@ body{padding-bottom:calc(104px + env(safe-area-inset-bottom, 0px))}
   <section id="parent" hidden>
     <div class="wrap">
       <div class="phead">
-        <h2 class="ptitle">للأهل <small style="font:700 13px sans-serif;opacity:.7;margin-inline-start:8px;background:#ffffff22;padding:3px 10px;border-radius:10px">نسخة 13</small></h2>
+        <h2 class="ptitle">للأهل <small style="font:700 13px sans-serif;opacity:.7;margin-inline-start:8px;background:#ffffff22;padding:3px 10px;border-radius:10px">نسخة 14</small></h2>
         <button id="backHome" class="btn ghost" type="button">رجوع لرهف</button>
       </div>
 
