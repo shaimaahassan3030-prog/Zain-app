@@ -84,8 +84,8 @@ h1 b{color:var(--sun)}
 #player{position:fixed; inset:0; z-index:5; background:var(--deep)}
 #track{display:flex; flex-direction:column; height:100%; overflow-y:auto; overflow-x:hidden; direction:ltr; scroll-snap-type:y mandatory; overscroll-behavior:contain; scrollbar-width:none}
 #track::-webkit-scrollbar{display:none}
-.slide{position:relative; flex:0 0 100%; width:100%; height:100%; scroll-snap-align:start; scroll-snap-stop:always; touch-action:pan-y; cursor:pointer}
-.slide video{display:block; width:100%; height:100%; object-fit:contain; background:var(--deep)}
+.slide{position:relative; flex:0 0 100%; min-height:0; overflow:hidden; width:100%; height:100%; scroll-snap-align:start; scroll-snap-stop:always; touch-action:pan-y; cursor:pointer}
+.slide video{position:absolute; inset:0; display:block; width:100%; height:100%; object-fit:contain; background:var(--deep)}
 .badge{position:absolute; inset:0; display:none; place-items:center; pointer-events:none}
 .badge::before{content:""; grid-area:1/1; width:116px; height:116px; border-radius:50%; background:var(--scrim)}
 .badge::after{content:""; grid-area:1/1; margin-left:8px; border-left:38px solid var(--sun); border-top:24px solid transparent; border-bottom:24px solid transparent}
@@ -263,7 +263,7 @@ body{padding-bottom:calc(104px + env(safe-area-inset-bottom, 0px))}
   <section id="parent" hidden>
     <div class="wrap">
       <div class="phead">
-        <h2 class="ptitle">للأهل <small style="font:700 13px sans-serif;opacity:.7;margin-inline-start:8px;background:#ffffff22;padding:3px 10px;border-radius:10px">نسخة 14</small></h2>
+        <h2 class="ptitle">للأهل <small style="font:700 13px sans-serif;opacity:.7;margin-inline-start:8px;background:#ffffff22;padding:3px 10px;border-radius:10px">نسخة 15</small></h2>
         <button id="backHome" class="btn ghost" type="button">رجوع لرهف</button>
       </div>
 

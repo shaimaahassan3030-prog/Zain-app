@@ -251,7 +251,8 @@
   /* ---------- player ---------- */
   function openPlayer(start){
     if (!shown.length) return;
-    Promise.all(shown.map(function(v){ return urlFor(v.id); })).then(function(){
+    var near = shown.filter(function(v, i){ return Math.abs(i - start) <= 1; });
+    Promise.all(near.map(function(v){ return urlFor(v.id); })).then(function(){
       buildPlayer(start);
     }, function(){
       $('#loadnote').textContent = 'مش قادرة أفتح الفيديو ده. جرّبي تاني.';
@@ -273,7 +274,7 @@
       vid.setAttribute('playsinline', '');
       vid.preload = Math.abs(i - start) <= 1 ? 'auto' : 'none';
       vid.dataset.vid = v.id;
-      if (Math.abs(i - start) <= 1) vid.src = urls[v.id];
+      if (Math.abs(i - start) <= 1 && urls[v.id]) vid.src = urls[v.id];
       var badge = document.createElement('div');
       badge.className = 'badge';
       var tag = document.createElement('div');
@@ -331,7 +332,7 @@
     slides.forEach(function(sl, j){
       var vv = sl.querySelector('video');
       if (Math.abs(j - i) <= 1){
-        if (!vv.getAttribute('src') && urls[vv.dataset.vid]){ vv.preload = 'auto'; vv.src = urls[vv.dataset.vid]; }
+        if (!vv.getAttribute('src')){ vv.preload = 'auto'; urlFor(vv.dataset.vid).then(function(u){ if (!vv.getAttribute('src')){ vv.src = u; if (j === cur) startVideo(sl, vv); } }, function(){}); }
       } else if (Math.abs(j - i) > 2 && vv.getAttribute('src')){
         vv.pause(); vv.removeAttribute('src'); try { vv.load(); } catch(x){}
       }
@@ -411,8 +412,11 @@
     wake = null;
   }
   document.addEventListener('visibilitychange', function(){
-    if (document.visibilityState === 'visible' && current === 'player') requestWake();
+    if (document.visibilityState !== 'visible') return;
+    if (current === 'player') requestWake();
+    else if (current === 'home') setTimeout(function(){ try { renderHome(); } catch(e){} }, 50);
   });
+  window.addEventListener('pageshow', function(e){ if (e.persisted && current === 'home') { try { renderHome(); } catch(x){} } });
 
   $('#homeBtn').addEventListener('click', function(){ closePlayer(); show('home'); });
   $('#prevBtn').addEventListener('click', function(){ var t = $('#track'); t.scrollBy({ top: -t.clientHeight, behavior: 'smooth' }); });
