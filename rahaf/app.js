@@ -274,6 +274,7 @@
       vid.setAttribute('playsinline', '');
       vid.preload = Math.abs(i - start) <= 1 ? 'auto' : 'none';
       vid.dataset.vid = v.id;
+      if (v.mute) vid.dataset.mute = '1';
       if (Math.abs(i - start) <= 1 && urls[v.id]) vid.src = urls[v.id];
       var badge = document.createElement('div');
       badge.className = 'badge';
@@ -350,6 +351,7 @@
   }
 
   function startVideo(s, v){
+    if (v.dataset.mute){ v.muted = true; var pm = v.play(); if (pm && pm.catch) pm.catch(function(){}); s.classList.remove('silent'); return; }
     v.muted = false;
     var p = v.play();
     if (p && p.then){
@@ -372,7 +374,7 @@
 
   function tapSlide(s, v){
     showPicks();
-    if (v.muted){
+    if (v.muted && !v.dataset.mute){
       v.muted = false;
       s.classList.remove('silent', 'user-paused');
       var p = v.play(); if (p && p.catch) p.catch(function(){});
@@ -538,7 +540,19 @@
       });
       var mid = document.createElement('div');
       mid.className = 'mid';
-      mid.append(input, cat);
+      var mu = document.createElement('button');
+      mu.type = 'button';
+      mu.className = 'musel' + (v.mute ? ' on' : '');
+      mu.textContent = v.mute ? '\u{1F507} من غير صوت (دوسي للتشغيل)' : '\u{1F50A} الصوت شغال (دوسي للكتم)';
+      mu.addEventListener('click', function(){
+        var m = !v.mute;
+        putMeta(v.id, { mute: m }).then(function(){
+          v.mute = m;
+          mu.className = 'musel' + (m ? ' on' : '');
+          mu.textContent = m ? '\u{1F507} من غير صوت (دوسي للتشغيل)' : '\u{1F50A} الصوت شغال (دوسي للكتم)';
+        }, function(){ addStatus('الصوت').fail('ما اتحفظش، جرّبي تاني'); });
+      });
+      mid.append(input, cat, mu);
       row.append(th, mid, del);
       list.append(row);
     });
