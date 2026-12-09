@@ -373,7 +373,11 @@
     if (!lessMusic || v._fx) return;
     try {
       ensureCtx();
-      if (!actxF || actxF.state !== 'running') return;
+      if (!actxF) return;
+      if (actxF.state !== 'running'){
+        if (!v._retry){ v._retry = true; actxF.resume().then(function(){ v._retry = false; applyFilter(v); }, function(){ v._retry = false; }); }
+        return;
+      }
       var src = actxF.createMediaElementSource(v);
       v._fx = true;
       var split = actxF.createChannelSplitter(2), mix = actxF.createGain();
@@ -386,6 +390,14 @@
       var n = mix;
       chain.forEach(function(f){ n.connect(f); n = f; });
       n.connect(comp); comp.connect(gain); gain.connect(actxF.destination);
+      var sl = v.parentNode;
+      if (sl){
+        var tg = document.createElement('div');
+        tg.className = 'fxtag';
+        tg.textContent = '\u{1F39A} تخفيف الموسيقى شغال';
+        sl.append(tg);
+        setTimeout(function(){ try { tg.remove(); } catch(e){} }, 4000);
+      }
     } catch(e){}
   }
   function startVideo(s, v){
