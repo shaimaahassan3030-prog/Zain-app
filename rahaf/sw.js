@@ -1,5 +1,5 @@
 /* Offline shell for the app. Videos live in IndexedDB, not here. */
-var CACHE = 'rahaf-shell-v21';
+var CACHE = 'rahaf-shell-v22';
 var SHELL = [
   './', 'index.html', 'app.js', 'manifest.webmanifest',
   'icon-192.png', 'icon-512.png', 'maskable-512.png', 'apple-touch-icon.png'

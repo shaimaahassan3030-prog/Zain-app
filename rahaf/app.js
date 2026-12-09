@@ -424,10 +424,18 @@
   });
   window.addEventListener('pageshow', function(e){ if (e.persisted && current === 'home') { try { renderHome(); } catch(x){} } });
 
-  var returnTo = null;
+  var returnTo = null, returnId = null;
   $('#homeBtn').addEventListener('click', function(){
     closePlayer();
-    if (returnTo === 'parent'){ returnTo = null; renderHome(); show('parent'); }
+    if (returnTo === 'parent'){
+      returnTo = null; renderHome(); show('parent');
+      var rid = returnId; returnId = null;
+      setTimeout(function(){
+        var rows = document.querySelectorAll('#plist .row'), r = null;
+        for (var k = 0; k < rows.length; k++){ if (rows[k].dataset.vid === rid){ r = rows[k]; break; } }
+        if (r) r.scrollIntoView({ block: 'center' });
+      }, 30);
+    }
     else show('home');
   });
   $('#prevBtn').addEventListener('click', function(){ var t = $('#track'); t.scrollBy({ top: -t.clientHeight, behavior: 'smooth' }); });
@@ -492,6 +500,7 @@
     videos.forEach(function(v){
       var row = document.createElement('div');
       row.className = 'row';
+      row.dataset.vid = v.id;
       var th = document.createElement('video');
       th.muted = true;
       th.setAttribute('playsinline', '');
@@ -575,6 +584,7 @@
       pl.textContent = '\u25B6 شغّليه للمراجعة';
       pl.addEventListener('click', function(){
         returnTo = 'parent';
+        returnId = v.id;
         shown = videos.slice();
         openPlayer(videos.indexOf(v));
       });
