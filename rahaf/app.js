@@ -155,9 +155,13 @@
 
   /* ---------- home ---------- */
   var WEEK = 7 * 24 * 3600 * 1000, FRESH = 3 * 24 * 3600 * 1000;
+  var cleanOnly = false;
+  try { cleanOnly = localStorage.getItem('rahaf-cleanonly') === '1'; } catch(e){}
   function visible(){
     var now = Date.now();
     return videos.filter(function(v){
+      if (cleanOnly && !v.clean) return false;
+      if (tab === 'clean') return !!v.clean;
       if (tab === 'new') return now - v.createdAt < WEEK;
       if (tab === 'songs') return v.cat === 'songs';
       if (tab === 'cartoon') return v.cat === 'cartoon';
@@ -165,7 +169,7 @@
       return true;
     });
   }
-  var TABMSG = { all: '', new: 'مفيش فيديوهات جديدة الأسبوع ده.', songs: 'مفيش أغاني لسه.', cartoon: 'مفيش كرتون لسه.', fav: 'اضغطي على القلب في أي فيديو وهيظهر هنا.' };
+  var TABMSG = { all: '', new: 'مفيش فيديوهات جديدة الأسبوع ده.', songs: 'مفيش أغاني لسه.', cartoon: 'مفيش كرتون لسه.', fav: 'اضغطي على القلب في أي فيديو وهيظهر هنا.', clean: 'لسه مفيش فيديوهات اتعلّمت إنها من غير موسيقى. من «للأهل» دوسي على زرار ✅ تحت الفيديو.' };
   /* only give a thumbnail video its file while it is on screen: 100 live videos at once crash the phone */
   var lazyIO = null;
   function lazyVideo(vid, id){
@@ -552,7 +556,15 @@
           mu.textContent = m ? '\u{1F507} من غير صوت (دوسي للتشغيل)' : '\u{1F50A} الصوت شغال (دوسي للكتم)';
         }, function(){ addStatus('الصوت').fail('ما اتحفظش، جرّبي تاني'); });
       });
-      mid.append(input, cat, mu);
+      var cl = document.createElement('button');
+      cl.type = 'button';
+      function clTxt(){ cl.className = 'musel' + (v.clean ? ' on' : ''); cl.textContent = v.clean ? '\u2705 راجعته: من غير موسيقى' : '\u2B1C لسه ما اتراجعش (دوسي لو نضيف)'; }
+      clTxt();
+      cl.addEventListener('click', function(){
+        var c = !v.clean;
+        putMeta(v.id, { clean: c }).then(function(){ v.clean = c; clTxt(); renderHome(); }, function(){ addStatus('العلامة').fail('ما اتحفظتش، جرّبي تاني'); });
+      });
+      mid.append(input, cat, mu, cl);
       row.append(th, mid, del);
       list.append(row);
     });
@@ -925,6 +937,16 @@
   }
 
   /* remove duplicate videos (same size and type): keep one copy of each */
+  (function(){
+    var b = $('#cleanOnlyBtn'); if (!b) return;
+    function t(){ b.setAttribute('aria-pressed', String(cleanOnly)); b.textContent = cleanOnly ? '\u2705 رهف بتشوف الفيديوهات النضيفة بس (دوسي للإلغاء)' : 'خلّي رهف تشوف الفيديوهات النضيفة بس'; }
+    t();
+    b.addEventListener('click', function(){
+      cleanOnly = !cleanOnly;
+      try { localStorage.setItem('rahaf-cleanonly', cleanOnly ? '1' : '0'); } catch(e){}
+      t(); renderHome();
+    });
+  })();
   function dupScore(v){ return (v.fav ? 4 : 0) + (v.cat ? 2 : 0) + (v.title ? 1 : 0); }
   function findDups(){
     var groups = {}, del = [];
