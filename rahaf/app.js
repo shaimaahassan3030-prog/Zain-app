@@ -459,7 +459,12 @@
   });
   window.addEventListener('pageshow', function(e){ if (e.persisted && current === 'home') { try { renderHome(); } catch(x){} } });
 
-  $('#homeBtn').addEventListener('click', function(){ closePlayer(); show('home'); });
+  var returnTo = null;
+  $('#homeBtn').addEventListener('click', function(){
+    closePlayer();
+    if (returnTo === 'parent'){ returnTo = null; renderHome(); show('parent'); }
+    else show('home');
+  });
   $('#prevBtn').addEventListener('click', function(){ var t = $('#track'); t.scrollBy({ top: -t.clientHeight, behavior: 'smooth' }); });
   $('#nextBtn').addEventListener('click', function(){ var t = $('#track'); t.scrollBy({ top: t.clientHeight, behavior: 'smooth' }); });
 
@@ -599,7 +604,16 @@
         var c = !v.clean;
         putMeta(v.id, { clean: c }).then(function(){ v.clean = c; clTxt(); renderHome(); }, function(){ addStatus('العلامة').fail('ما اتحفظتش، جرّبي تاني'); });
       });
-      mid.append(input, cat, mu, cl);
+      var pl = document.createElement('button');
+      pl.type = 'button';
+      pl.className = 'musel';
+      pl.textContent = '\u25B6 شغّليه للمراجعة';
+      pl.addEventListener('click', function(){
+        returnTo = 'parent';
+        shown = videos.slice();
+        openPlayer(videos.indexOf(v));
+      });
+      mid.append(pl, input, cat, mu, cl);
       row.append(th, mid, del);
       list.append(row);
     });
