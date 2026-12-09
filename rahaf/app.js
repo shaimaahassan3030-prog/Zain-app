@@ -255,6 +255,7 @@
   /* ---------- player ---------- */
   function openPlayer(start){
     if (!shown.length) return;
+    ensureCtx();
     var near = shown.filter(function(v, i){ return Math.abs(i - start) <= 1; });
     Promise.all(near.map(function(v){ return urlFor(v.id); })).then(function(){
       buildPlayer(start);
@@ -354,7 +355,41 @@
     startVideo(s, s.querySelector('video'));
   }
 
+  /* optional "less music" filter (experimental, partial): keeps what is centred in the stereo image and in the speech band, lowers wide stereo music, bass and treble */
+  var lessMusic = false;
+  try { lessMusic = localStorage.getItem('rahaf-lessmusic') === '1'; } catch(e){}
+  var actxF = null;
+  function ensureCtx(){
+    if (!lessMusic) return;
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!actxF) actxF = new AC();
+      if (actxF.state === 'suspended') actxF.resume();
+    } catch(e){}
+  }
+  function bq(type, f, q){ var n = actxF.createBiquadFilter(); n.type = type; n.frequency.value = f; n.Q.value = q; return n; }
+  function applyFilter(v){
+    if (!lessMusic || v._fx) return;
+    try {
+      ensureCtx();
+      if (!actxF || actxF.state !== 'running') return;
+      var src = actxF.createMediaElementSource(v);
+      v._fx = true;
+      var split = actxF.createChannelSplitter(2), mix = actxF.createGain();
+      mix.gain.value = 0.5;
+      var chain = [bq('highpass', 250, 0.8), bq('highpass', 250, 0.8), bq('lowpass', 3200, 0.8), bq('lowpass', 3200, 0.8)];
+      var comp = actxF.createDynamicsCompressor();
+      var gain = actxF.createGain(); gain.gain.value = 2.2;
+      src.connect(split);
+      split.connect(mix, 0); split.connect(mix, 1);
+      var n = mix;
+      chain.forEach(function(f){ n.connect(f); n = f; });
+      n.connect(comp); comp.connect(gain); gain.connect(actxF.destination);
+    } catch(e){}
+  }
   function startVideo(s, v){
+    applyFilter(v);
     if (v.dataset.mute){ v.muted = true; var pm = v.play(); if (pm && pm.catch) pm.catch(function(){}); s.classList.remove('silent'); return; }
     v.muted = false;
     var p = v.play();
@@ -945,6 +980,16 @@
       cleanOnly = !cleanOnly;
       try { localStorage.setItem('rahaf-cleanonly', cleanOnly ? '1' : '0'); } catch(e){}
       t(); renderHome();
+    });
+  })();
+  (function(){
+    var b = $('#lessMusicBtn'); if (!b) return;
+    function t(){ b.setAttribute('aria-pressed', String(lessMusic)); b.textContent = lessMusic ? '\u2705 تخفيف الموسيقى شغال (تجريبي، مش بيشيلها)' : 'جرّبي تخفيف الموسيقى (تجريبي، مش بيشيلها)'; }
+    t();
+    b.addEventListener('click', function(){
+      lessMusic = !lessMusic;
+      try { localStorage.setItem('rahaf-lessmusic', lessMusic ? '1' : '0'); } catch(e){}
+      t();
     });
   })();
   function dupScore(v){ return (v.fav ? 4 : 0) + (v.cat ? 2 : 0) + (v.title ? 1 : 0); }
