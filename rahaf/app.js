@@ -441,6 +441,16 @@
       try { navigator.clipboard.writeText(link).then(function(){ b.textContent = 'اتنسخ اللينك \u2705'; }, function(){}); } catch(e){}
     });
   })();
+  /* hide the Android navigation bar while a child plays (swipe from the edge brings it back); asks again on the next tap */
+  document.addEventListener('click', function(){
+    try {
+      var de = document.documentElement;
+      if (!document.fullscreenElement && de.requestFullscreen){
+        var r = de.requestFullscreen({ navigationUI: 'hide' });
+        if (r && r.catch) r.catch(function(){});
+      }
+    } catch(e){}
+  }, true);
   /* Android back button: go back inside the app instead of leaving it */
   (function(){
     var lastBack = 0, tm = null;
