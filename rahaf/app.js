@@ -274,7 +274,13 @@
       s.className = 'slide';
       s.dataset.i = String(i);
       var vid = document.createElement('video');
-      vid.loop = true;
+      vid.loop = shown.length < 2;
+      vid.addEventListener('ended', function(){
+        if (shown.length < 2) return;
+        var ix = parseInt(s.dataset.i, 10), tr = $('#track');
+        if (ix < shown.length - 1) tr.scrollTo({ top: (ix + 1) * tr.clientHeight, behavior: 'smooth' });
+        else tr.scrollTo({ top: 0, behavior: 'auto' });
+      });
       vid.setAttribute('playsinline', '');
       vid.preload = Math.abs(i - start) <= 1 ? 'auto' : 'none';
       vid.dataset.vid = v.id;
@@ -424,6 +430,17 @@
   });
   window.addEventListener('pageshow', function(e){ if (e.persisted && current === 'home') { try { renderHome(); } catch(x){} } });
 
+  document.addEventListener('touchmove', function(e){ if (e.touches && e.touches.length > 1) e.preventDefault(); }, { passive: false });
+  ['gesturestart', 'gesturechange', 'gestureend', 'dblclick'].forEach(function(n){ document.addEventListener(n, function(e){ e.preventDefault(); }); });
+  (function(){
+    var b = $('#shareBtn'), box = $('#shareLink'); if (!b) return;
+    var link = new URL('./', location.href).href;
+    box.textContent = link;
+    b.addEventListener('click', function(){
+      if (navigator.share){ navigator.share({ title: 'رهف تيوب', url: link }).catch(function(){}); return; }
+      try { navigator.clipboard.writeText(link).then(function(){ b.textContent = 'اتنسخ اللينك \u2705'; }, function(){}); } catch(e){}
+    });
+  })();
   var returnTo = null, returnId = null;
   $('#homeBtn').addEventListener('click', function(){
     closePlayer();
