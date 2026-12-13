@@ -441,6 +441,29 @@
       try { navigator.clipboard.writeText(link).then(function(){ b.textContent = 'اتنسخ اللينك \u2705'; }, function(){}); } catch(e){}
     });
   })();
+  /* Android back button: go back inside the app instead of leaving it */
+  (function(){
+    var lastBack = 0, tm = null;
+    try { history.replaceState({ r: 0 }, ''); history.pushState({ r: 1 }, ''); } catch(e){ return; }
+    function toast(t){
+      var el = document.getElementById('rtoast');
+      if (!el){
+        el = document.createElement('div'); el.id = 'rtoast';
+        el.style.cssText = 'position:fixed;left:50%;bottom:calc(40px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:50;padding:10px 18px;border-radius:999px;background:rgba(13,10,26,.92);color:#fff;font-weight:700;font-size:15px;pointer-events:none;white-space:nowrap';
+        document.body.append(el);
+      }
+      el.textContent = t; el.style.display = 'block';
+      clearTimeout(tm); tm = setTimeout(function(){ el.style.display = 'none'; }, 2000);
+    }
+    window.addEventListener('popstate', function(){
+      var now = Date.now();
+      if (current === 'home' && now - lastBack < 2000){ history.back(); return; }
+      try { history.pushState({ r: 1 }, ''); } catch(e){}
+      if (current === 'player'){ $('#homeBtn').click(); }
+      else if (current === 'parent'){ show('home'); }
+      else if (current === 'home'){ lastBack = now; toast('اضغطي رجوع مرة تانية للخروج'); }
+    });
+  })();
   var returnTo = null, returnId = null;
   $('#homeBtn').addEventListener('click', function(){
     closePlayer();
