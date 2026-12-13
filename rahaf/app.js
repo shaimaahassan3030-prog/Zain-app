@@ -482,11 +482,17 @@
     var MAGIC = 'RAHAF1';
     function say(t){ stat.textContent = t; }
     function utf8(s){ return new TextEncoder().encode(s); }
-    exB.addEventListener('click', function(){
+    var exN = $('#exportNewBtn');
+    function sentGet(){ try { return JSON.parse(localStorage.getItem('rahaf-sent') || '{}'); } catch(e){ return {}; } }
+    function sentAdd(ids){ var s = sentGet(); ids.forEach(function(i){ s[i] = 1; }); try { localStorage.setItem('rahaf-sent', JSON.stringify(s)); } catch(e){} }
+    function doExport(onlyNew){
+      var sent = sentGet();
+      var list = onlyNew ? videos.filter(function(v){ return !sent[v.id]; }) : videos;
       if (!videos.length){ say('مفيش فيديوهات تتنقل.'); return; }
-      exB.disabled = true;
-      say('بجهّز الملف...');
-      var items = videos.map(function(v){ return { meta: v }; });
+      if (!list.length){ say('مفيش فيديوهات جديدة من آخر مرة بعتي فيها.'); return; }
+      exB.disabled = true; if (exN) exN.disabled = true;
+      say('بجهّز الملف (' + arNum(list.length) + ' فيديو)...');
+      var items = list.map(function(v){ return { meta: v }; });
       var parts = [];
       var chain = Promise.resolve();
       items.forEach(function(it){
@@ -504,17 +510,20 @@
           var u = URL.createObjectURL(file), a = document.createElement('a');
           a.href = u; a.download = 'rahaf-videos.rahaf'; document.body.append(a); a.click(); a.remove();
           setTimeout(function(){ URL.revokeObjectURL(u); }, 60000);
-          say('الملف نزل في التنزيلات (' + arNum(mb) + ' ميجا). ابعتيه للتليفون التاني بـ Quick Share أو واتساب.');
+          sentAdd(list.map(function(v){ return v.id; }));
+          say('الملف نزل في التنزيلات (' + arNum(mb) + ' ميجا، ' + arNum(list.length) + ' فيديو). ابعتيه للتليفون التاني بـ Quick Share أو واتساب.');
         }
         if (navigator.canShare && navigator.canShare({ files: [file] })){
-          return navigator.share({ files: [file], title: 'فيديوهات رهف' }).then(function(){ say('اتبعت (' + arNum(mb) + ' ميجا).'); }, function(e){
+          return navigator.share({ files: [file], title: 'فيديوهات رهف' }).then(function(){ sentAdd(list.map(function(v){ return v.id; })); say('اتبعت (' + arNum(mb) + ' ميجا، ' + arNum(list.length) + ' فيديو).'); }, function(e){
             if (e && e.name === 'AbortError'){ say('اتلغى.'); return; }
             download();
           });
         }
         download();
-      }).catch(function(){ say('ما قدرتش أجهّز الملف. جرّبي تاني.'); }).then(function(){ exB.disabled = false; });
-    });
+      }).catch(function(){ say('ما قدرتش أجهّز الملف. جرّبي تاني.'); }).then(function(){ exB.disabled = false; if (exN) exN.disabled = false; });
+    }
+    exB.addEventListener('click', function(){ doExport(false); });
+    if (exN) exN.addEventListener('click', function(){ doExport(true); });
     imB.addEventListener('click', function(){ imI.click(); });
     imI.addEventListener('change', function(){
       var f = this.files && this.files[0]; this.value = '';
@@ -542,7 +551,7 @@
             return tx(['meta', 'blobs'], 'readwrite', function(t){
               t.objectStore('blobs').put(blob, id);
               t.objectStore('meta').put(meta);
-            }).then(function(){ done++; }, function(){ bad++; });
+            }).then(function(){ done++; sentAdd([id]); }, function(){ bad++; });
           });
         });
         return chain.then(function(){
