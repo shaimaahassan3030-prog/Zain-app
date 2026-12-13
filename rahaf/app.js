@@ -474,6 +474,84 @@
       else if (current === 'home'){ lastBack = now; toast('اضغطي رجوع مرة تانية للخروج'); }
     });
   })();
+
+  /* ---------- move all videos (with names, sections, marks) to another phone through one file ---------- */
+  (function(){
+    var exB = $('#exportBtn'), imB = $('#importBtn'), imI = $('#importInput'), stat = $('#xferStat');
+    if (!exB || !imB || !imI) return;
+    var MAGIC = 'RAHAF1';
+    function say(t){ stat.textContent = t; }
+    function utf8(s){ return new TextEncoder().encode(s); }
+    exB.addEventListener('click', function(){
+      if (!videos.length){ say('مفيش فيديوهات تتنقل.'); return; }
+      exB.disabled = true;
+      say('بجهّز الملف...');
+      var items = videos.map(function(v){ return { meta: v }; });
+      var parts = [];
+      var chain = Promise.resolve();
+      items.forEach(function(it){
+        chain = chain.then(function(){ return getBlob(it.meta.id); }).then(function(b){
+          if (!b) throw new Error('missing');
+          it.size = b.size; parts.push(b);
+        });
+      });
+      chain.then(function(){
+        var head = utf8(JSON.stringify({ v: 1, items: items }));
+        var len = new Uint8Array(4); new DataView(len.buffer).setUint32(0, head.length);
+        var file = new File([utf8(MAGIC), len, head].concat(parts), 'rahaf-videos.rahaf', { type: 'application/octet-stream' });
+        var mb = Math.round(file.size / 1048576);
+        function download(){
+          var u = URL.createObjectURL(file), a = document.createElement('a');
+          a.href = u; a.download = 'rahaf-videos.rahaf'; document.body.append(a); a.click(); a.remove();
+          setTimeout(function(){ URL.revokeObjectURL(u); }, 60000);
+          say('الملف نزل في التنزيلات (' + arNum(mb) + ' ميجا). ابعتيه للتليفون التاني بـ Quick Share أو واتساب.');
+        }
+        if (navigator.canShare && navigator.canShare({ files: [file] })){
+          return navigator.share({ files: [file], title: 'فيديوهات رهف' }).then(function(){ say('اتبعت (' + arNum(mb) + ' ميجا).'); }, function(e){
+            if (e && e.name === 'AbortError'){ say('اتلغى.'); return; }
+            download();
+          });
+        }
+        download();
+      }).catch(function(){ say('ما قدرتش أجهّز الملف. جرّبي تاني.'); }).then(function(){ exB.disabled = false; });
+    });
+    imB.addEventListener('click', function(){ imI.click(); });
+    imI.addEventListener('change', function(){
+      var f = this.files && this.files[0]; this.value = '';
+      if (!f) return;
+      imB.disabled = true;
+      say('بقرا الملف...');
+      f.slice(0, 10).arrayBuffer().then(function(buf){
+        var u = new Uint8Array(buf);
+        if (String.fromCharCode.apply(null, u.slice(0, 6)) !== MAGIC) throw new Error('bad');
+        var n = new DataView(buf).getUint32(6);
+        return f.slice(10, 10 + n).text().then(function(txt){ return { n: n, h: JSON.parse(txt) }; });
+      }).then(function(r){
+        var off = 10 + r.n, items = r.h.items || [], done = 0, skipped = 0, bad = 0;
+        var have = {}; videos.forEach(function(v){ have[v.id] = 1; have[(v.size || 0) + '|' + (v.createdAt || 0)] = 1; });
+        var chain = Promise.resolve();
+        items.forEach(function(it){
+          var start = off; off += it.size;
+          chain = chain.then(function(){
+            var m = it.meta;
+            if (have[m.id] || have[(m.size || 0) + '|' + (m.createdAt || 0)]){ skipped++; return; }
+            var id = 'v' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+            var meta = {}; for (var k in m) meta[k] = m[k]; meta.id = id;
+            var blob = f.slice(start, start + it.size, m.type || 'video/mp4');
+            say('بحفظ ' + arNum(done + skipped + bad + 1) + ' من ' + arNum(items.length) + '...');
+            return tx(['meta', 'blobs'], 'readwrite', function(t){
+              t.objectStore('blobs').put(blob, id);
+              t.objectStore('meta').put(meta);
+            }).then(function(){ done++; }, function(){ bad++; });
+          });
+        });
+        return chain.then(function(){
+          say('خلصنا: ' + arNum(done) + ' اتضافوا' + (skipped ? ' · ' + arNum(skipped) + ' كانوا موجودين' : '') + (bad ? ' · ' + arNum(bad) + ' ماتحفظوش' : '') + '.');
+          return reload();
+        });
+      }).catch(function(){ say('الملف ده مش ملف فيديوهات رهف، أو اتبوظ. جرّبي تاني.'); }).then(function(){ imB.disabled = false; });
+    });
+  })();
   var returnTo = null, returnId = null;
   $('#homeBtn').addEventListener('click', function(){
     closePlayer();
