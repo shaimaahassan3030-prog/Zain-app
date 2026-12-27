@@ -158,12 +158,13 @@
   var CATS = [];
   try { CATS = JSON.parse(localStorage.getItem('rahaf-cats') || '[]') || []; } catch(e){ CATS = []; }
   try { if (!localStorage.getItem('rahaf-cats-seeded')){ localStorage.setItem('rahaf-cats-seeded', '1'); if (!CATS.length){ CATS = [{ id: 'c:edu', name: 'تعليمي', icon: '\u{1F4DA}' }]; localStorage.setItem('rahaf-cats', JSON.stringify(CATS)); } } } catch(e){}
+  try { if (!localStorage.getItem('rahaf-cats-seeded2')){ localStorage.setItem('rahaf-cats-seeded2', '1'); if (CATS.length < 8 && !CATS.some(function(c){ return c.id === 'c:two'; })){ CATS.push({ id: 'c:two', name: 'كرتون', icon: '\u{1F3AC}' }); localStorage.setItem('rahaf-cats', JSON.stringify(CATS)); } } } catch(e){}
   function saveCats(){ try { localStorage.setItem('rahaf-cats', JSON.stringify(CATS)); } catch(e){} }
   function catById(id){ for (var i = 0; i < CATS.length; i++){ if (CATS[i].id === id) return CATS[i]; } return null; }
   function renderTabs(){
     var nav = $('#tabs'); if (!nav) return;
     nav.textContent = '';
-    var list = [['all', '\u{1F3E0}', 'الكل'], ['new', '\u2728', 'جديد'], ['songs', '\u{1F3B5}', 'أغاني'], ['cartoon', '\u{1F9F8}', 'كرتون']]
+    var list = [['all', '\u{1F3E0}', 'الكل'], ['songs', '\u{1F3B5}', 'أغاني'], ['cartoon', '\u{1F9F8}', 'رهف وزين وبتاعه']]
       .concat(CATS.map(function(c){ return [c.id, c.icon, c.name]; }))
       .concat([['fav', '\u2764\uFE0F', 'المفضلة']]);
     list.forEach(function(t){
@@ -180,7 +181,6 @@
   function visible(){
     var now = Date.now();
     return videos.filter(function(v){
-      if (tab === 'new') return now - v.createdAt < WEEK;
       if (tab.indexOf('c:') === 0) return v.cat === tab;
       if (tab === 'songs') return v.cat === 'songs';
       if (tab === 'cartoon') return v.cat === 'cartoon';
@@ -188,7 +188,7 @@
       return true;
     });
   }
-  var TABMSG = { all: '', new: 'مفيش فيديوهات جديدة الأسبوع ده.', songs: 'مفيش أغاني لسه.', cartoon: 'مفيش كرتون لسه.', fav: 'اضغطي على القلب في أي فيديو وهيظهر هنا.' };
+  var TABMSG = { all: '', new: 'مفيش فيديوهات جديدة الأسبوع ده.', songs: 'مفيش أغاني لسه.', cartoon: 'مفيش فيديوهات في القسم ده لسه.', fav: 'اضغطي على القلب في أي فيديو وهيظهر هنا.' };
   /* only give a thumbnail video its file while it is on screen: 100 live videos at once crash the phone */
   var lazyIO = null;
   function lazyVideo(vid, id){
@@ -301,7 +301,6 @@
       vid.setAttribute('playsinline', '');
       vid.preload = Math.abs(i - start) <= 1 ? 'auto' : 'none';
       vid.dataset.vid = v.id;
-      if (v.mute) vid.dataset.mute = '1';
       if (Math.abs(i - start) <= 1 && urls[v.id]) vid.src = urls[v.id];
       var badge = document.createElement('div');
       badge.className = 'badge';
@@ -378,7 +377,6 @@
   }
 
   function startVideo(s, v){
-    if (v.dataset.mute){ v.muted = true; var pm = v.play(); if (pm && pm.catch) pm.catch(function(){}); s.classList.remove('silent'); return; }
     v.muted = false;
     var p = v.play();
     if (p && p.then){
@@ -401,7 +399,7 @@
 
   function tapSlide(s, v){
     showPicks();
-    if (v.muted && !v.dataset.mute){
+    if (v.muted){
       v.muted = false;
       s.classList.remove('silent', 'user-paused');
       var p = v.play(); if (p && p.catch) p.catch(function(){});
@@ -501,7 +499,13 @@
       list.textContent = '';
       CATS.forEach(function(c){
         var row = document.createElement('div'); row.className = 'catrow';
-        var nm = document.createElement('span'); nm.textContent = c.icon + ' ' + c.name;
+        var nm = document.createElement('input'); nm.type = 'text'; nm.maxLength = 14; nm.value = c.name; nm.setAttribute('aria-label', 'اسم القسم');
+        nm.style.cssText = 'flex:1;min-width:0;height:40px;padding:0 10px;border:2px solid var(--line);border-radius:10px;background:var(--ground);color:var(--ink);font:inherit';
+        var ic = document.createElement('span'); ic.textContent = c.icon; ic.style.fontSize = '22px';
+        nm.addEventListener('change', function(){
+          var n = nm.value.trim().slice(0, 14); if (!n){ nm.value = c.name; return; }
+          c.name = n; saveCats(); renderTabs(); renderHome(); renderParent(true);
+        });
         var del = document.createElement('button'); del.type = 'button'; del.className = 'del'; del.textContent = 'حذف';
         var armed = false, tm = null;
         del.addEventListener('click', function(){
@@ -514,7 +518,7 @@
             renderTabs(); draw(); renderHome(); renderParent(true);
           });
         });
-        row.append(nm, del); list.append(row);
+        row.append(ic, nm, del); list.append(row);
       });
     }
     add.addEventListener('click', function(){
@@ -739,7 +743,7 @@
       var cat = document.createElement('select');
       cat.className = 'catsel';
       cat.setAttribute('aria-label', 'القسم');
-      [['', 'القسم: الكل'], ['songs', '\u{1F3B5} أغاني'], ['cartoon', '\u{1F9F8} كرتون']].concat(CATS.map(function(c){ return [c.id, c.icon + ' ' + c.name]; })).forEach(function(o){
+      [['', 'القسم: الكل'], ['songs', '\u{1F3B5} أغاني'], ['cartoon', '\u{1F9F8} رهف وزين وبتاعه']].concat(CATS.map(function(c){ return [c.id, c.icon + ' ' + c.name]; })).forEach(function(o){
         var op = document.createElement('option'); op.value = o[0]; op.textContent = o[1]; cat.append(op);
       });
       cat.value = v.cat || '';
@@ -752,18 +756,6 @@
       });
       var mid = document.createElement('div');
       mid.className = 'mid';
-      var mu = document.createElement('button');
-      mu.type = 'button';
-      mu.className = 'musel' + (v.mute ? ' on' : '');
-      mu.textContent = v.mute ? '\u{1F507} من غير صوت (دوسي للتشغيل)' : '\u{1F50A} الصوت شغال (دوسي للكتم)';
-      mu.addEventListener('click', function(){
-        var m = !v.mute;
-        putMeta(v.id, { mute: m }).then(function(){
-          v.mute = m;
-          mu.className = 'musel' + (m ? ' on' : '');
-          mu.textContent = m ? '\u{1F507} من غير صوت (دوسي للتشغيل)' : '\u{1F50A} الصوت شغال (دوسي للكتم)';
-        }, function(){ addStatus('الصوت').fail('ما اتحفظش، جرّبي تاني'); });
-      });
       var pl = document.createElement('button');
       pl.type = 'button';
       pl.className = 'musel';
@@ -774,7 +766,7 @@
         shown = videos.slice();
         openPlayer(videos.indexOf(v));
       });
-      mid.append(pl, input, cat, mu);
+      mid.append(pl, input, cat);
       row.append(th, mid, del);
       list.append(row);
     });
