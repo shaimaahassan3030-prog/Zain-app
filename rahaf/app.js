@@ -164,7 +164,7 @@
   function renderTabs(){
     var nav = $('#tabs'); if (!nav) return;
     nav.textContent = '';
-    var list = [['all', '\u{1F3E0}', 'الكل'], ['songs', '\u{1F3B5}', 'أغاني'], ['cartoon', '\u{1F9F8}', 'رهف وزين وبتاعه']]
+    var list = [['all', '\u{1F3E0}', 'الكل'], ['songs', '\u{1F3B5}', 'أغاني'], ['cartoon', '\u{1F9F8}', 'رهف وزين']]
       .concat(CATS.map(function(c){ return [c.id, c.icon, c.name]; }))
       .concat([['fav', '\u2764\uFE0F', 'المفضلة']]);
     list.forEach(function(t){
@@ -743,7 +743,7 @@
       var cat = document.createElement('select');
       cat.className = 'catsel';
       cat.setAttribute('aria-label', 'القسم');
-      [['', 'القسم: الكل'], ['songs', '\u{1F3B5} أغاني'], ['cartoon', '\u{1F9F8} رهف وزين وبتاعه']].concat(CATS.map(function(c){ return [c.id, c.icon + ' ' + c.name]; })).forEach(function(o){
+      [['', 'القسم: الكل'], ['songs', '\u{1F3B5} أغاني'], ['cartoon', '\u{1F9F8} رهف وزين']].concat(CATS.map(function(c){ return [c.id, c.icon + ' ' + c.name]; })).forEach(function(o){
         var op = document.createElement('option'); op.value = o[0]; op.textContent = o[1]; cat.append(op);
       });
       cat.value = v.cat || '';
