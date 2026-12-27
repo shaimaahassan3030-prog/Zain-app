@@ -157,6 +157,7 @@
   var WEEK = 7 * 24 * 3600 * 1000, FRESH = 3 * 24 * 3600 * 1000;
   var CATS = [];
   try { CATS = JSON.parse(localStorage.getItem('rahaf-cats') || '[]') || []; } catch(e){ CATS = []; }
+  try { if (!localStorage.getItem('rahaf-cats-seeded')){ localStorage.setItem('rahaf-cats-seeded', '1'); if (!CATS.length){ CATS = [{ id: 'c:edu', name: 'تعليمي', icon: '\u{1F4DA}' }]; localStorage.setItem('rahaf-cats', JSON.stringify(CATS)); } } } catch(e){}
   function saveCats(){ try { localStorage.setItem('rahaf-cats', JSON.stringify(CATS)); } catch(e){} }
   function catById(id){ for (var i = 0; i < CATS.length; i++){ if (CATS[i].id === id) return CATS[i]; } return null; }
   function renderTabs(){
@@ -164,7 +165,7 @@
     nav.textContent = '';
     var list = [['all', '\u{1F3E0}', 'الكل'], ['new', '\u2728', 'جديد'], ['songs', '\u{1F3B5}', 'أغاني'], ['cartoon', '\u{1F9F8}', 'كرتون']]
       .concat(CATS.map(function(c){ return [c.id, c.icon, c.name]; }))
-      .concat([['clean', '\u2705', 'نضيف'], ['fav', '\u2764\uFE0F', 'المفضلة']]);
+      .concat([['fav', '\u2764\uFE0F', 'المفضلة']]);
     list.forEach(function(t){
       var b = document.createElement('button');
       b.className = 'tabb'; b.type = 'button'; b.dataset.tab = t[0];
@@ -176,13 +177,9 @@
       nav.append(b);
     });
   }
-  var cleanOnly = false;
-  try { cleanOnly = localStorage.getItem('rahaf-cleanonly') === '1'; } catch(e){}
   function visible(){
     var now = Date.now();
     return videos.filter(function(v){
-      if (cleanOnly && !v.clean) return false;
-      if (tab === 'clean') return !!v.clean;
       if (tab === 'new') return now - v.createdAt < WEEK;
       if (tab.indexOf('c:') === 0) return v.cat === tab;
       if (tab === 'songs') return v.cat === 'songs';
@@ -191,7 +188,7 @@
       return true;
     });
   }
-  var TABMSG = { all: '', new: 'مفيش فيديوهات جديدة الأسبوع ده.', songs: 'مفيش أغاني لسه.', cartoon: 'مفيش كرتون لسه.', fav: 'اضغطي على القلب في أي فيديو وهيظهر هنا.', clean: 'لسه مفيش فيديوهات اتعلّمت إنها من غير موسيقى. من «للأهل» دوسي على زرار ✅ تحت الفيديو.' };
+  var TABMSG = { all: '', new: 'مفيش فيديوهات جديدة الأسبوع ده.', songs: 'مفيش أغاني لسه.', cartoon: 'مفيش كرتون لسه.', fav: 'اضغطي على القلب في أي فيديو وهيظهر هنا.' };
   /* only give a thumbnail video its file while it is on screen: 100 live videos at once crash the phone */
   var lazyIO = null;
   function lazyVideo(vid, id){
@@ -767,14 +764,6 @@
           mu.textContent = m ? '\u{1F507} من غير صوت (دوسي للتشغيل)' : '\u{1F50A} الصوت شغال (دوسي للكتم)';
         }, function(){ addStatus('الصوت').fail('ما اتحفظش، جرّبي تاني'); });
       });
-      var cl = document.createElement('button');
-      cl.type = 'button';
-      function clTxt(){ cl.className = 'musel' + (v.clean ? ' on' : ''); cl.textContent = v.clean ? '\u2705 راجعته: من غير موسيقى' : '\u2B1C لسه ما اتراجعش (دوسي لو نضيف)'; }
-      clTxt();
-      cl.addEventListener('click', function(){
-        var c = !v.clean;
-        putMeta(v.id, { clean: c }).then(function(){ v.clean = c; clTxt(); renderHome(); }, function(){ addStatus('العلامة').fail('ما اتحفظتش، جرّبي تاني'); });
-      });
       var pl = document.createElement('button');
       pl.type = 'button';
       pl.className = 'musel';
@@ -785,7 +774,7 @@
         shown = videos.slice();
         openPlayer(videos.indexOf(v));
       });
-      mid.append(pl, input, cat, mu, cl);
+      mid.append(pl, input, cat, mu);
       row.append(th, mid, del);
       list.append(row);
     });
@@ -1158,16 +1147,6 @@
   }
 
   /* remove duplicate videos (same size and type): keep one copy of each */
-  (function(){
-    var b = $('#cleanOnlyBtn'); if (!b) return;
-    function t(){ b.setAttribute('aria-pressed', String(cleanOnly)); b.textContent = cleanOnly ? '\u2705 رهف بتشوف الفيديوهات النضيفة بس (دوسي للإلغاء)' : 'خلّي رهف تشوف الفيديوهات النضيفة بس'; }
-    t();
-    b.addEventListener('click', function(){
-      cleanOnly = !cleanOnly;
-      try { localStorage.setItem('rahaf-cleanonly', cleanOnly ? '1' : '0'); } catch(e){}
-      t(); renderHome();
-    });
-  })();
   function dupScore(v){ return (v.fav ? 4 : 0) + (v.cat ? 2 : 0) + (v.title ? 1 : 0); }
   function findDups(){
     var groups = {}, del = [];
