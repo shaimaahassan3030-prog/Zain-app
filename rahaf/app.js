@@ -155,6 +155,27 @@
 
   /* ---------- home ---------- */
   var WEEK = 7 * 24 * 3600 * 1000, FRESH = 3 * 24 * 3600 * 1000;
+  var CATS = [];
+  try { CATS = JSON.parse(localStorage.getItem('rahaf-cats') || '[]') || []; } catch(e){ CATS = []; }
+  function saveCats(){ try { localStorage.setItem('rahaf-cats', JSON.stringify(CATS)); } catch(e){} }
+  function catById(id){ for (var i = 0; i < CATS.length; i++){ if (CATS[i].id === id) return CATS[i]; } return null; }
+  function renderTabs(){
+    var nav = $('#tabs'); if (!nav) return;
+    nav.textContent = '';
+    var list = [['all', '\u{1F3E0}', 'الكل'], ['new', '\u2728', 'جديد'], ['songs', '\u{1F3B5}', 'أغاني'], ['cartoon', '\u{1F9F8}', 'كرتون']]
+      .concat(CATS.map(function(c){ return [c.id, c.icon, c.name]; }))
+      .concat([['clean', '\u2705', 'نضيف'], ['fav', '\u2764\uFE0F', 'المفضلة']]);
+    list.forEach(function(t){
+      var b = document.createElement('button');
+      b.className = 'tabb'; b.type = 'button'; b.dataset.tab = t[0];
+      b.setAttribute('aria-pressed', String(t[0] === tab));
+      var i = document.createElement('i'); i.textContent = t[1];
+      var s = document.createElement('span'); s.textContent = t[2];
+      b.append(i, s);
+      b.addEventListener('click', function(){ tab = t[0]; renderHome(); window.scrollTo(0, 0); });
+      nav.append(b);
+    });
+  }
   var cleanOnly = false;
   try { cleanOnly = localStorage.getItem('rahaf-cleanonly') === '1'; } catch(e){}
   function visible(){
@@ -163,6 +184,7 @@
       if (cleanOnly && !v.clean) return false;
       if (tab === 'clean') return !!v.clean;
       if (tab === 'new') return now - v.createdAt < WEEK;
+      if (tab.indexOf('c:') === 0) return v.cat === tab;
       if (tab === 'songs') return v.cat === 'songs';
       if (tab === 'cartoon') return v.cat === 'cartoon';
       if (tab === 'fav') return !!v.fav;
@@ -195,7 +217,7 @@
     $('#empty').hidden = !(loaded && !hasVideos);
     var none = hasVideos && shown.length === 0;
     $('#tabempty').hidden = !none;
-    $('#tabemptyText').textContent = TABMSG[tab] || '';
+    $('#tabemptyText').textContent = TABMSG[tab] || (tab.indexOf('c:') === 0 ? 'مفيش فيديوهات في القسم ده لسه. من «للأهل» اختاري القسم تحت الفيديو.' : '');
     grid.hidden = !hasVideos || none;
     $('#tabs').hidden = !(loaded && hasVideos) || current !== 'home';
     Array.prototype.forEach.call(document.querySelectorAll('#tabs .tabb'), function(b){
@@ -248,9 +270,7 @@
       grid.append(b);
     });
   }
-  Array.prototype.forEach.call(document.querySelectorAll('#tabs .tabb'), function(b){
-    b.addEventListener('click', function(){ tab = b.dataset.tab; renderHome(); window.scrollTo(0, 0); });
-  });
+  renderTabs();
 
   /* ---------- player ---------- */
   function openPlayer(start){
@@ -475,6 +495,43 @@
     });
   })();
 
+
+  /* ---------- user-made sections ---------- */
+  (function(){
+    var inp = $('#catName'), ico = $('#catIcon'), add = $('#catAdd'), list = $('#catList');
+    if (!inp || !add || !list) return;
+    function draw(){
+      list.textContent = '';
+      CATS.forEach(function(c){
+        var row = document.createElement('div'); row.className = 'catrow';
+        var nm = document.createElement('span'); nm.textContent = c.icon + ' ' + c.name;
+        var del = document.createElement('button'); del.type = 'button'; del.className = 'del'; del.textContent = 'حذف';
+        var armed = false, tm = null;
+        del.addEventListener('click', function(){
+          if (!armed){ armed = true; del.textContent = 'تأكيد الحذف'; del.classList.add('armed'); tm = setTimeout(function(){ armed = false; del.textContent = 'حذف'; del.classList.remove('armed'); }, 4000); return; }
+          clearTimeout(tm);
+          var mine = videos.filter(function(v){ return v.cat === c.id; });
+          Promise.all(mine.map(function(v){ return putMeta(v.id, { cat: '' }).then(function(){ v.cat = ''; }); })).then(function(){
+            CATS = CATS.filter(function(x){ return x.id !== c.id; }); saveCats();
+            if (tab === c.id) tab = 'all';
+            renderTabs(); draw(); renderHome(); renderParent(true);
+          });
+        });
+        row.append(nm, del); list.append(row);
+      });
+    }
+    add.addEventListener('click', function(){
+      var name = inp.value.trim().slice(0, 14);
+      if (!name) return;
+      if (CATS.length >= 8){ inp.value = ''; inp.placeholder = 'وصلتي للحد الأقصى (٨ أقسام)'; return; }
+      CATS.push({ id: 'c:' + Date.now().toString(36), name: name, icon: ico.value || '\u2B50' });
+      saveCats(); inp.value = '';
+      renderTabs(); draw(); renderHome(); renderParent(true);
+    });
+    draw();
+    window.__drawCats = draw;
+  })();
+
   /* ---------- move all videos (with names, sections, marks) to another phone through one file ---------- */
   (function(){
     var exB = $('#exportBtn'), imB = $('#importBtn'), imI = $('#importInput'), stat = $('#xferStat');
@@ -502,7 +559,7 @@
         });
       });
       chain.then(function(){
-        var head = utf8(JSON.stringify({ v: 1, items: items }));
+        var head = utf8(JSON.stringify({ v: 1, items: items, cats: CATS }));
         var len = new Uint8Array(4); new DataView(len.buffer).setUint32(0, head.length);
         var file = new File([utf8(MAGIC), len, head].concat(parts), 'rahaf-videos.rahaf', { type: 'application/octet-stream' });
         var mb = Math.round(file.size / 1048576);
@@ -536,6 +593,8 @@
         var n = new DataView(buf).getUint32(6);
         return f.slice(10, 10 + n).text().then(function(txt){ return { n: n, h: JSON.parse(txt) }; });
       }).then(function(r){
+        (r.h.cats || []).forEach(function(c){ if (c && c.id && c.name && !catById(c.id) && CATS.length < 8){ CATS.push({ id: String(c.id), name: String(c.name).slice(0, 14), icon: String(c.icon || '\u2B50') }); } });
+        saveCats(); renderTabs(); if (window.__drawCats) window.__drawCats();
         var off = 10 + r.n, items = r.h.items || [], done = 0, skipped = 0, bad = 0;
         var have = {}; videos.forEach(function(v){ have[v.id] = 1; have[(v.size || 0) + '|' + (v.createdAt || 0)] = 1; });
         var chain = Promise.resolve();
@@ -683,10 +742,11 @@
       var cat = document.createElement('select');
       cat.className = 'catsel';
       cat.setAttribute('aria-label', 'القسم');
-      [['', 'القسم: الكل'], ['songs', '\u{1F3B5} أغاني'], ['cartoon', '\u{1F9F8} كرتون']].forEach(function(o){
+      [['', 'القسم: الكل'], ['songs', '\u{1F3B5} أغاني'], ['cartoon', '\u{1F9F8} كرتون']].concat(CATS.map(function(c){ return [c.id, c.icon + ' ' + c.name]; })).forEach(function(o){
         var op = document.createElement('option'); op.value = o[0]; op.textContent = o[1]; cat.append(op);
       });
       cat.value = v.cat || '';
+      if (cat.value !== (v.cat || '')) cat.value = '';
       cat.addEventListener('change', function(){
         var c = cat.value;
         putMeta(v.id, { cat: c }).then(function(){ v.cat = c; renderHome(); }, function(){
